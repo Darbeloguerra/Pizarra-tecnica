@@ -107,12 +107,13 @@ function computeStats(zone, players, thresholds) {
     caveatFueraDeTabla: outOfTable,
   };
 }
-function MarkerShape({ shape, x, y, w, h, color, onPointerDown }) {
+function MarkerShape({ shape, x, y, w, h, color, rotation = 0, onPointerDown }) {
   const cx = x + w / 2;
   const cy = y + h / 2;
   const common = {
     fill: color, fillOpacity: 0.18, stroke: color, strokeWidth: 2.2, strokeDasharray: "3 5",
     onPointerDown, style: { cursor: onPointerDown ? "move" : "default" },
+    transform: rotation ? `rotate(${rotation} ${cx} ${cy})` : undefined,
   };
   if (shape === "circle") return <ellipse cx={cx} cy={cy} rx={w / 2} ry={h / 2} {...common} />;
   if (shape === "triangle") return <polygon points={`${cx},${y} ${x},${y + h} ${x + w},${y + h}`} {...common} />;
@@ -130,7 +131,7 @@ function curveControlPoint(x1, y1, x2, y2) {
 function GoalGraphic({ x, y, w, h, rotation = 0, opacity = 1 }) {
   const postR = Math.max(Math.min(w, h) * 0.1, 1.6);
   return (
-    <g transform={`translate(${x} ${y}) rotate(${rotation})`} opacity={opacity} pointerEvents="none">
+    <g transform={`translate(${x} ${y}) rotate(${rotation})`} opacity={opacity}>
       <ellipse cx={0} cy={h / 2 + postR + 1.5} rx={w / 2} ry={postR * 0.9} fill="#000" opacity={0.22} />
       <rect x={-w / 2} y={-h / 2} width={w} height={h} fill="url(#netPattern)" opacity={0.85} />
       <rect x={-w / 2 - postR} y={-h / 2 - postR} width={postR * 2} height={h + postR * 2} rx={postR} fill="url(#postGrad)" stroke="#0f172a" strokeWidth={0.6} filter="url(#softShadow)" />
@@ -595,6 +596,7 @@ export default function EIIEditor() {
     dragRef.current = { type: "moveLine", id, lastX: p.x, lastY: p.y };
   };
   const removeLine = (id) => setLines((ls) => ls.filter((l) => l.id !== id));
+  const flipLine = (id) => setLines((ls) => ls.map((l) => (l.id === id ? { ...l, x1: l.x2, y1: l.y2, x2: l.x1, y2: l.y1 } : l)));
   const startMoveMarker = (marker) => (e) => {
     e.stopPropagation();
     toggleActive("marker", marker.id);
@@ -602,6 +604,7 @@ export default function EIIEditor() {
     dragRef.current = { type: "moveMarker", id: marker.id, offX: p.x - marker.x, offY: p.y - marker.y };
   };
   const removeMarker = (id) => setMarkers((ms) => ms.filter((m) => m.id !== id));
+  const rotateMarker = (id) => setMarkers((ms) => ms.map((m) => (m.id === id ? { ...m, rotation: ((m.rotation || 0) + 45) % 360 } : m)));
   const startMoveMaterial = (id) => (e) => {
     e.stopPropagation();
     toggleActive("material", id);
@@ -1659,7 +1662,7 @@ export default function EIIEditor() {
                   const mPillCx = m.x + 3 + mPillW / 2, mPillCy = m.y + 3 + mPillH / 2;
                   return (
                     <g key={m.id}>
-                      <MarkerShape shape={m.shape || "rect"} x={m.x} y={m.y} w={m.w} h={m.h} color={m.color || "#f97316"} onPointerDown={startMoveMarker(m)} />
+                      <MarkerShape shape={m.shape || "rect"} x={m.x} y={m.y} w={m.w} h={m.h} color={m.color || "#f97316"} rotation={m.rotation || 0} onPointerDown={startMoveMarker(m)} />
                       {mStats && (
                         <g transform={halfMode ? `rotate(-90 ${mPillCx} ${mPillCy})` : undefined}>
                           <clipPath id={`mclip-${m.id}`}>
@@ -1672,7 +1675,10 @@ export default function EIIEditor() {
                         </g>
                       )}
                       {isActive("marker", m.id) && (
-                        <text x={m.x + m.w - 4} y={m.y + 14} textAnchor="end" fill="#f1f5f9" fontSize="13" onPointerDown={(e) => { e.stopPropagation(); removeMarker(m.id); }} style={{ cursor: "pointer" }}>✕</text>
+                        <>
+                          <text x={m.x + m.w - 20} y={m.y + 14} textAnchor="end" fill="#f1f5f9" fontSize="14" onPointerDown={(e) => { e.stopPropagation(); rotateMarker(m.id); }} style={{ cursor: "pointer" }}>⟳</text>
+                          <text x={m.x + m.w - 4} y={m.y + 14} textAnchor="end" fill="#f1f5f9" fontSize="13" onPointerDown={(e) => { e.stopPropagation(); removeMarker(m.id); }} style={{ cursor: "pointer" }}>✕</text>
+                        </>
                       )}
                     </g>
                   );
@@ -1706,6 +1712,12 @@ export default function EIIEditor() {
                         <>
                           <circle cx={l.curve ? cx : (l.x1 + l.x2) / 2} cy={l.curve ? cy : (l.y1 + l.y2) / 2} r={9} fill="#0f172a" fillOpacity={0.85} stroke={color} strokeWidth={1.2} onPointerDown={(e) => { e.stopPropagation(); removeLine(l.id); }} style={{ cursor: "pointer" }} />
                           <text x={l.curve ? cx : (l.x1 + l.x2) / 2} y={(l.curve ? cy : (l.y1 + l.y2) / 2) + 3.5} textAnchor="middle" fontSize="10" fill="#f1f5f9" pointerEvents="none">✕</text>
+                          {l.arrow && (
+                            <>
+                              <circle cx={(l.curve ? cx : (l.x1 + l.x2) / 2) - 20} cy={l.curve ? cy : (l.y1 + l.y2) / 2} r={9} fill="#0f172a" fillOpacity={0.85} stroke={color} strokeWidth={1.2} onPointerDown={(e) => { e.stopPropagation(); flipLine(l.id); }} style={{ cursor: "pointer" }} />
+                              <text x={(l.curve ? cx : (l.x1 + l.x2) / 2) - 20} y={(l.curve ? cy : (l.y1 + l.y2) / 2) + 3.5} textAnchor="middle" fontSize="10" fill="#f1f5f9" pointerEvents="none">⟳</text>
+                            </>
+                          )}
                         </>
                       )}
                     </g>
@@ -1724,18 +1736,18 @@ export default function EIIEditor() {
                 {materials.map((m) => (
                   <g key={m.id} onPointerDown={startMoveMaterial(m.id)} style={{ cursor: "grab" }}>
                     {m.type === "cone" && (
-                      <>
+                      <g transform={`rotate(${m.rotation || 0} ${m.x} ${m.y})`}>
                         <ellipse cx={m.x} cy={m.y + 8.5} rx={7} ry={2.2} fill="#000" opacity={0.28} />
                         <polygon points={`${m.x},${m.y - 9} ${m.x - 7},${m.y + 8} ${m.x + 7},${m.y + 8}`} fill="url(#coneGrad)" stroke="#7c2d12" strokeWidth={1} filter="url(#softShadow)" />
                         <rect x={m.x - 5} y={m.y + 1} width={10} height={2} fill="#fff7ed" opacity={0.85} />
-                      </>
+                      </g>
                     )}
                     {m.type === "pole" && (
-                      <>
+                      <g transform={`rotate(${m.rotation || 0} ${m.x} ${m.y})`}>
                         <ellipse cx={m.x} cy={m.y + 16.5} rx={3.5} ry={1.6} fill="#000" opacity={0.28} />
                         <rect x={m.x - 2.5} y={m.y - 16} width={5} height={32} rx={2.5} fill="url(#poleGrad)" stroke="#7f1d1d" strokeWidth={0.6} filter="url(#softShadow)" />
                         <rect x={m.x - 2.5} y={m.y - 4} width={5} height={8} fill="#f8fafc" />
-                      </>
+                      </g>
                     )}
                     {m.type === "biggoal" && (
                       <GoalGraphic x={m.x} y={m.y} w={70} h={26} rotation={m.rotation || 0} />
@@ -1747,13 +1759,11 @@ export default function EIIEditor() {
                           textAnchor="middle" fontSize="12" fill="#94a3b8"
                           onPointerDown={(e) => { e.stopPropagation(); removeMaterial(m.id); }} style={{ cursor: "pointer" }}
                         >✕</text>
-                        {m.type === "biggoal" && (
-                          <text
-                            x={m.x + 12} y={m.y - 22}
-                            textAnchor="middle" fontSize="14" fill="#94a3b8"
-                            onPointerDown={(e) => { e.stopPropagation(); rotateMaterial(m.id); }} style={{ cursor: "pointer" }}
-                          >⟳</text>
-                        )}
+                        <text
+                          x={m.x + (m.type === "biggoal" ? 12 : 10)} y={m.y - (m.type === "biggoal" ? 22 : 18)}
+                          textAnchor="middle" fontSize="14" fill="#94a3b8"
+                          onPointerDown={(e) => { e.stopPropagation(); rotateMaterial(m.id); }} style={{ cursor: "pointer" }}
+                        >⟳</text>
                       </>
                     )}
                   </g>
