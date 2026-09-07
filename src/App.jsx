@@ -25,10 +25,16 @@ const MIN_ZONE_PX = 3 * SCALE;
 const MARGIN_M = 8;
 const MARGIN = MARGIN_M * SCALE;
 const GRID = 1 * SCALE; // rejilla invisible de 1 m para alinear zonas
-const CENTER_SNAP = 14; // px de tolerancia para "imantar" objetos a las guías de una zona
-const GOAL_RESIST = 2.5 * SCALE; // "empuje" extra (2.5 m) para que una portería cruce la línea de una zona
+const CENTER_SNAP = 7; // px de tolerancia para "imantar" objetos al centro de una zona
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 const snapGrid = (v) => Math.round(v / GRID) * GRID;
+const lighten = (hex, amt) => {
+  const n = parseInt(hex.slice(1), 16);
+  const r = clamp((n >> 16) + amt, 0, 255);
+  const g = clamp(((n >> 8) & 0xff) + amt, 0, 255);
+  const b = clamp((n & 0xff) + amt, 0, 255);
+  return `rgb(${r},${g},${b})`;
+};
 const QUADRANT_COLOR = {
   fuerza: "#64748b",
   resistencia: "#e11d48",
@@ -118,6 +124,20 @@ function curveControlPoint(x1, y1, x2, y2) {
   const len = Math.hypot(dx, dy) || 1;
   const offset = len * 0.28;
   return { cx: (x1 + x2) / 2 - (dy / len) * offset, cy: (y1 + y2) / 2 + (dx / len) * offset };
+}
+// Portería con postes redondeados (degradado metálico) y red de verdad (patrón de rombos),
+// en vez de un simple rectángulo plano. w/h son las medidas totales, centradas en (x, y).
+function GoalGraphic({ x, y, w, h, rotation = 0, opacity = 1 }) {
+  const postR = Math.max(Math.min(w, h) * 0.1, 1.6);
+  return (
+    <g transform={`translate(${x} ${y}) rotate(${rotation})`} opacity={opacity} pointerEvents="none">
+      <ellipse cx={0} cy={h / 2 + postR + 1.5} rx={w / 2} ry={postR * 0.9} fill="#000" opacity={0.22} />
+      <rect x={-w / 2} y={-h / 2} width={w} height={h} fill="url(#netPattern)" opacity={0.85} />
+      <rect x={-w / 2 - postR} y={-h / 2 - postR} width={postR * 2} height={h + postR * 2} rx={postR} fill="url(#postGrad)" stroke="#0f172a" strokeWidth={0.6} filter="url(#softShadow)" />
+      <rect x={w / 2 - postR} y={-h / 2 - postR} width={postR * 2} height={h + postR * 2} rx={postR} fill="url(#postGrad)" stroke="#0f172a" strokeWidth={0.6} filter="url(#softShadow)" />
+      <rect x={-w / 2 - postR} y={-h / 2 - postR} width={w + postR * 2} height={postR * 2} rx={postR} fill="url(#postGrad)" stroke="#0f172a" strokeWidth={0.6} filter="url(#softShadow)" />
+    </g>
+  );
 }
 export default function EIIEditor() {
   const svgRef = useRef(null);
@@ -216,21 +236,9 @@ export default function EIIEditor() {
   const halfDispH = VB_W / 2 + MARGIN;
   const halfTransform = `matrix(0,1,-1,0,${VB_H + MARGIN},${MARGIN})`;
   const ZOOM_PAD = 2 * SCALE; // 2 m de aire alrededor de la zona al hacer zoom
-  // El zoom nunca debe acercar más que la vista de "1/2 campo": si la zona es pequeña,
-  // se usa como mínimo el tamaño visible de media cancha en vez de ajustar solo a la zona.
-  const ZOOM_MIN_W = halfDispW;
-  const ZOOM_MIN_H = halfDispH;
   const zoomedZone = zoomedZoneId ? zones.find((z) => z.id === zoomedZoneId) || null : null;
   const zoomVB = zoomedZone
-    ? (() => {
-        const w = Math.max(zoomedZone.w + 2 * ZOOM_PAD, ZOOM_MIN_W);
-        const h = Math.max(zoomedZone.h + 2 * ZOOM_PAD, ZOOM_MIN_H);
-        const cx = zoomedZone.x + zoomedZone.w / 2;
-        const cy = zoomedZone.y + zoomedZone.h / 2;
-        const x = clamp(cx - w / 2, vbX, vbX + vbW - w);
-        const y = clamp(cy - h / 2, vbY, vbY + vbH - h);
-        return { x, y, w, h };
-      })()
+    ? { x: zoomedZone.x - ZOOM_PAD, y: zoomedZone.y - ZOOM_PAD, w: zoomedZone.w + 2 * ZOOM_PAD, h: zoomedZone.h + 2 * ZOOM_PAD }
     : null;
   const toSvgPoint = useCallback((clientX, clientY) => {
     const rect = svgRef.current.getBoundingClientRect();
@@ -251,23 +259,21 @@ export default function EIIEditor() {
     return { x: (clientX - rect.left) * sx + vbX, y: (clientY - rect.top) * sy + vbY };
   }, [halfMode, vbW, vbH, vbX, vbY, halfDispW, halfDispH, zoomVB]);
   // Imán invisible: al soltar un objeto puntual (portería, jugador, material...) cerca de
-  // cualquier "guía" de la zona o subzona ACTIVA en ese momento — solo la seleccionada, no
-  // todas las zonas del campo a la vez, para que no "salte" a una zona distinta sin querer.
-  // La zona activa (seleccionada) SIEMPRE aporta sus guías: bordes, punto medio de cada lado,
-  // centro exacto y además los cuartos (25%/75%) de ancho y alto, para poder centrar un
-  // elemento no solo en el centro de la zona sino también en cada una de sus 4 subdivisiones.
+  // cualquier "guía" de la zona o subzona ACTIVA en ese momento (borde izq./der./arriba/abajo,
+  // centro, o el punto medio de cada lado) — solo la seleccionada, no todas las zonas del campo
+  // a la vez, para que no "salte" a una zona distinta sin querer.
   const selectedZone = zones.find((z) => z.id === selectedZoneId) || null;
   const activeMarker = activeObj?.kind === "marker" ? markers.find((m) => m.id === activeObj.id) || null : null;
   const snapToZoneCenter = useCallback(
     (x, y) => {
       const targets = [];
       if (selectedZone) targets.push(selectedZone);
-      if (activeMarker && activeMarker !== selectedZone) targets.push(activeMarker);
+      if (activeMarker) targets.push(activeMarker);
       if (targets.length === 0) return { x, y };
       let sx = x, sy = y, bestDx = CENTER_SNAP, bestDy = CENTER_SNAP;
       for (const z of targets) {
-        const xGuides = [z.x, z.x + z.w * 0.25, z.x + z.w / 2, z.x + z.w * 0.75, z.x + z.w];
-        const yGuides = [z.y, z.y + z.h * 0.25, z.y + z.h / 2, z.y + z.h * 0.75, z.y + z.h];
+        const xGuides = [z.x, z.x + z.w / 2, z.x + z.w];
+        const yGuides = [z.y, z.y + z.h / 2, z.y + z.h];
         for (const gx of xGuides) {
           const d = Math.abs(x - gx);
           if (d < bestDx) { bestDx = d; sx = gx; }
@@ -280,114 +286,6 @@ export default function EIIEditor() {
       return { x: sx, y: sy };
     },
     [selectedZone, activeMarker]
-  );
-  // Imán zona-contra-zona: cuando arrastras un subespacio para ubicarlo dentro del espacio
-  // principal, el propio subespacio pasa a estar "seleccionado" (para poder redimensionarlo),
-  // así que ya no sirve como referencia el imán de arriba (que solo mira la zona seleccionada,
-  // y una zona nunca puede imantarse a sí misma). Aquí el subespacio en movimiento se imanta
-  // contra las guías (bordes, cuartos y centro) de las DEMÁS zonas del campo, probando su
-  // borde izq./centro/borde der. (y arriba/centro/abajo) contra cada guía, para poder tanto
-  // alinear su borde como centrarlo dentro del espacio principal.
-  const snapZonePos = useCallback(
-    (x, y, w, h, excludeId) => {
-      const others = zones.filter((z) => z.id !== excludeId);
-      if (others.length === 0) return { x, y };
-      let sx = x, sy = y, bestDx = CENTER_SNAP, bestDy = CENTER_SNAP;
-      const xRefs = [0, w / 2, w];
-      const yRefs = [0, h / 2, h];
-      for (const z of others) {
-        const xGuides = [z.x, z.x + z.w * 0.25, z.x + z.w / 2, z.x + z.w * 0.75, z.x + z.w];
-        const yGuides = [z.y, z.y + z.h * 0.25, z.y + z.h / 2, z.y + z.h * 0.75, z.y + z.h];
-        for (const xr of xRefs) {
-          for (const gx of xGuides) {
-            const d = Math.abs(x + xr - gx);
-            if (d < bestDx) { bestDx = d; sx = gx - xr; }
-          }
-        }
-        for (const yr of yRefs) {
-          for (const gy of yGuides) {
-            const d = Math.abs(y + yr - gy);
-            if (d < bestDy) { bestDy = d; sy = gy - yr; }
-          }
-        }
-      }
-      return { x: sx, y: sy };
-    },
-    [zones]
-  );
-  // Portería = barrera con resistencia, no un imán de proximidad. Cada línea (borde) de la
-  // zona seleccionada es una "banda prohibida" de ancho = el grosor de la portería en ese eje:
-  // la portería nunca debe descansar a caballo de la línea, venga de dentro o de fuera. Al
-  // tocar el primer límite de esa banda se frena en seco (fuera si venía de fuera, dentro si
-  // venía de dentro); solo si sigues presionando más de GOAL_RESIST más allá, salta al otro
-  // lado de la banda y a partir de ahí queda libre el resto del arrastre (bandera
-  // breachX/breachY en el propio "d" del drag). Una vez dentro, sigue imantándose a las guías
-  // internas (cuartos/centro) de la zona, igual que antes.
-  const axisBarrier = (prev, raw, inMin, inMax, outMin, outMax, resist) => {
-    if (prev <= outMin) {
-      if (raw > outMin) {
-        const overshoot = raw - outMin;
-        return overshoot <= resist ? { pos: outMin, breached: false } : { pos: raw, breached: true };
-      }
-      return { pos: raw, breached: false };
-    }
-    if (prev >= outMax) {
-      if (raw < outMax) {
-        const overshoot = outMax - raw;
-        return overshoot <= resist ? { pos: outMax, breached: false } : { pos: raw, breached: true };
-      }
-      return { pos: raw, breached: false };
-    }
-    if (prev >= inMin && prev <= inMax) {
-      if (raw < inMin) {
-        const overshoot = inMin - raw;
-        return overshoot <= resist ? { pos: inMin, breached: false } : { pos: raw, breached: true };
-      }
-      if (raw > inMax) {
-        const overshoot = raw - inMax;
-        return overshoot <= resist ? { pos: inMax, breached: false } : { pos: raw, breached: true };
-      }
-      return { pos: raw, breached: false };
-    }
-    // prev ya estaba a caballo de una línea (caso raro, p.ej. dato antiguo): no forzar nada.
-    return { pos: raw, breached: false };
-  };
-  const snapGoalPos = useCallback(
-    (x, y, rotation, prevX, prevY, d) => {
-      if (!selectedZone) return { x, y };
-      const rad = ((rotation || 0) * Math.PI) / 180;
-      const cos = Math.abs(Math.cos(rad)), sin = Math.abs(Math.sin(rad));
-      const halfW = cos * 20 + sin * 8; // semiancho real tras rotar
-      const halfH = sin * 20 + cos * 8; // semialto real tras rotar
-      const z = selectedZone;
-      let sx = x, sy = y;
-      const nearZoneY = (py) => py > z.y - halfH - GOAL_RESIST && py < z.y + z.h + halfH + GOAL_RESIST;
-      const nearZoneX = (px) => px > z.x - halfW - GOAL_RESIST && px < z.x + z.w + halfW + GOAL_RESIST;
-      if (!d.breachX && nearZoneY(y)) {
-        const r = axisBarrier(prevX, x, z.x + halfW, z.x + z.w - halfW, z.x - halfW, z.x + z.w + halfW, GOAL_RESIST);
-        sx = r.pos;
-        if (r.breached) d.breachX = true;
-      }
-      if (!d.breachY && nearZoneX(x)) {
-        const r = axisBarrier(prevY, y, z.y + halfH, z.y + z.h - halfH, z.y - halfH, z.y + z.h + halfH, GOAL_RESIST);
-        sy = r.pos;
-        if (r.breached) d.breachY = true;
-      }
-      // Imán a las guías internas (cuartos/centro) — para cuando ya está dentro de la zona.
-      const xMid = [z.x + z.w * 0.25, z.x + z.w / 2, z.x + z.w * 0.75];
-      const yMid = [z.y + z.h * 0.25, z.y + z.h / 2, z.y + z.h * 0.75];
-      let bestDx = CENTER_SNAP, bestDy = CENTER_SNAP;
-      for (const gx of xMid) {
-        const dd = Math.abs(sx - gx);
-        if (dd < bestDx) { bestDx = dd; sx = gx; }
-      }
-      for (const gy of yMid) {
-        const dd = Math.abs(sy - gy);
-        if (dd < bestDy) { bestDy = dd; sy = gy; }
-      }
-      return { x: sx, y: sy };
-    },
-    [selectedZone]
   );
   useEffect(() => {
     (async () => {
@@ -430,15 +328,7 @@ export default function EIIEditor() {
         setDraftZone({ x, y, w, h });
       } else if (d.type === "moveZone") {
         setZones((zs) =>
-          zs.map((z) => {
-            if (z.id !== d.id) return z;
-            const rawX = clamp(p.x - d.offX, 0, VB_W - z.w);
-            const rawY = clamp(p.y - d.offY, 0, VB_H - z.h);
-            const snapped = snapZonePos(rawX, rawY, z.w, z.h, z.id);
-            const x = clamp(snapped.x !== rawX ? snapped.x : sg(rawX), 0, VB_W - z.w);
-            const y = clamp(snapped.y !== rawY ? snapped.y : sg(rawY), 0, VB_H - z.h);
-            return { ...z, x, y };
-          })
+          zs.map((z) => (z.id === d.id ? { ...z, x: sg(clamp(p.x - d.offX, 0, VB_W - z.w)), y: sg(clamp(p.y - d.offY, 0, VB_H - z.h)) } : z))
         );
       } else if (d.type === "resize") {
         setZones((zs) =>
@@ -484,7 +374,7 @@ export default function EIIEditor() {
         setMiniGoals((gs) => gs.map((g) => {
           if (g.id !== d.id) return g;
           const raw = { x: clamp(p.x - d.offX, -MARGIN + 20, VB_W + MARGIN - 20), y: clamp(p.y - d.offY, -MARGIN + 8, VB_H + MARGIN - 8) };
-          return { ...g, ...snapGoalPos(raw.x, raw.y, g.rotation, g.x, g.y, d) };
+          return { ...g, ...snapToZoneCenter(raw.x, raw.y) };
         }));
       } else if (d.type === "drawLine") {
         setLineDraft({ x1: d.startX, y1: d.startY, x2: p.x, y2: p.y });
@@ -552,7 +442,7 @@ export default function EIIEditor() {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
     };
-  }, [toSvgPoint, nextZoneId, drawTool, lineStyle, lineCurve, markerShape, drawColor, nextLineId, nextMarkerId, viewMode, snapToZoneCenter, snapZonePos, snapGoalPos]);
+  }, [toSvgPoint, nextZoneId, drawTool, lineStyle, lineCurve, markerShape, drawColor, nextLineId, nextMarkerId, viewMode, snapToZoneCenter]);
   const startCreate = (e) => {
     if (drawTool === "line" || drawTool === "arrow") {
       const p = toSvgPoint(e.clientX, e.clientY);
@@ -652,10 +542,7 @@ export default function EIIEditor() {
     toggleActive("goal", id);
     const g = miniGoals.find((x) => x.id === id);
     const p = toSvgPoint(e.clientX, e.clientY);
-    // breachX/breachY: mientras dura este arrastre, controla si el usuario ya "atravesó" la
-    // resistencia de la línea en ese eje. Empieza en false: la primera reacción siempre es
-    // frenar en la línea del espacio/subespacio seleccionado.
-    dragRef.current = { type: "moveGoal", id, offX: p.x - g.x, offY: p.y - g.y, breachX: false, breachY: false };
+    dragRef.current = { type: "moveGoal", id, offX: p.x - g.x, offY: p.y - g.y };
   };
   const addPlayer = (team) => {
     const cx = zones.find((z) => z.id === selectedZoneId);
@@ -1615,13 +1502,71 @@ export default function EIIEditor() {
                     <path d="M0,0 L7,3.5 L0,7 Z" fill={c} />
                   </marker>
                 ))}
+                <filter id="softShadow" x="-60%" y="-60%" width="220%" height="220%">
+                  <feDropShadow dx="0" dy="1.4" stdDeviation="1.3" floodColor="#000" floodOpacity="0.4" />
+                </filter>
+                <pattern id="netPattern" width="6" height="6" patternUnits="userSpaceOnUse">
+                  <path d="M0,6 L6,0 M-1.5,1.5 L1.5,-1.5 M4.5,7.5 L7.5,4.5" stroke="#f8fafc" strokeWidth="0.5" opacity="0.5" />
+                </pattern>
+                <linearGradient id="postGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#ffffff" />
+                  <stop offset="55%" stopColor="#dbe4ee" />
+                  <stop offset="100%" stopColor="#9fb0c3" />
+                </linearGradient>
+                {TEAMS.map((t) => (
+                  <radialGradient key={t.key} id={`grad-${t.key}`} cx="35%" cy="30%" r="75%">
+                    <stop offset="0%" stopColor={lighten(t.color, 90)} />
+                    <stop offset="100%" stopColor={t.color} />
+                  </radialGradient>
+                ))}
+                <radialGradient id="grad-comodin" cx="35%" cy="30%" r="75%">
+                  <stop offset="0%" stopColor="#ffffff" />
+                  <stop offset="100%" stopColor="#c7d0dc" />
+                </radialGradient>
+                <radialGradient id="grad-keeper" cx="35%" cy="30%" r="75%">
+                  <stop offset="0%" stopColor="#334155" />
+                  <stop offset="100%" stopColor="#0b1220" />
+                </radialGradient>
+                <radialGradient id="grad-ball" cx="35%" cy="30%" r="75%">
+                  <stop offset="0%" stopColor="#ffffff" />
+                  <stop offset="100%" stopColor="#c3cbd6" />
+                </radialGradient>
+                <linearGradient id="coneGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stopColor="#fdba74" />
+                  <stop offset="100%" stopColor="#ea580c" />
+                </linearGradient>
+                <linearGradient id="poleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#fca5a5" />
+                  <stop offset="50%" stopColor="#ef4444" />
+                  <stop offset="100%" stopColor="#b91c1c" />
+                </linearGradient>
+                <linearGradient id="stripeA" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#3a8a54" />
+                  <stop offset="55%" stopColor="#2f7346" />
+                  <stop offset="100%" stopColor="#24592f" />
+                </linearGradient>
+                <linearGradient id="stripeB" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#24592f" />
+                  <stop offset="45%" stopColor="#2c6b40" />
+                  <stop offset="100%" stopColor="#3a8a54" />
+                </linearGradient>
+                <radialGradient id="pitchVignette" cx="50%" cy="46%" r="72%">
+                  <stop offset="55%" stopColor="#000" stopOpacity="0" />
+                  <stop offset="100%" stopColor="#000" stopOpacity="0.3" />
+                </radialGradient>
+                <filter id="grassGrain" x="-5%" y="-5%" width="110%" height="110%">
+                  <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="7" result="noise" />
+                  <feColorMatrix in="noise" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.05 0" />
+                </filter>
               </defs>
               <g transform={!zoomVB && halfMode ? halfTransform : undefined}>
                 <rect x={-MARGIN} y={-MARGIN} width={VB_W + 2 * MARGIN} height={VB_H + 2 * MARGIN} fill="#1c2a1f" />
                 <text x={-MARGIN + 6} y={-MARGIN + 16} fontSize="11" fill="#4b6350" fontFamily="ui-monospace, monospace">Espacio externo</text>
                 {Array.from({ length: 10 }).map((_, i) => (
-                  <rect key={i} x={(PITCH_W_M / 10) * i * SCALE} y={0} width={(PITCH_W_M / 10) * SCALE} height={VB_H} fill={i % 2 === 0 ? "#2d6a3e" : "#28623a"} />
+                  <rect key={i} x={(PITCH_W_M / 10) * i * SCALE} y={0} width={(PITCH_W_M / 10) * SCALE} height={VB_H} fill={i % 2 === 0 ? "url(#stripeA)" : "url(#stripeB)"} />
                 ))}
+                <rect x={0} y={0} width={VB_W} height={VB_H} filter="url(#grassGrain)" pointerEvents="none" />
+                <rect x={0} y={0} width={VB_W} height={VB_H} fill="url(#pitchVignette)" pointerEvents="none" />
                 {viewMode !== "blank" && (
                   <>
                     <g stroke="#e8f5e9" strokeWidth={3} fill="none" opacity={0.85}>
@@ -1639,10 +1584,8 @@ export default function EIIEditor() {
                       const dir = goalX === 0 ? -1 : 1;
                       return (
                         <g key={goalX}>
-                          <rect x={goalX + (dir < 0 ? -depth : 0)} y={VB_H / 2 - gw} width={depth} height={gw * 2} fill="rgba(255,255,255,0.10)" stroke="#f8fafc" strokeWidth={2.5} />
-                          {Array.from({ length: 6 }).map((_, i) => (
-                            <line key={i} x1={goalX + (dir < 0 ? -depth : 0)} y1={VB_H / 2 - gw + (i * gw * 2) / 5} x2={goalX + (dir < 0 ? 0 : depth)} y2={VB_H / 2 - gw + (i * gw * 2) / 5} stroke="#f8fafc" strokeWidth={0.8} opacity={0.5} />
-                          ))}
+                          <rect x={goalX + (dir < 0 ? -depth : 0)} y={VB_H / 2 - gw} width={depth} height={gw * 2} fill="url(#netPattern)" opacity={0.7} />
+                          <rect x={goalX + (dir < 0 ? -depth : 0)} y={VB_H / 2 - gw} width={depth} height={gw * 2} fill="none" stroke="url(#postGrad)" strokeWidth={2.5} filter="url(#softShadow)" />
                         </g>
                       );
                     })}
@@ -1781,18 +1724,21 @@ export default function EIIEditor() {
                 {materials.map((m) => (
                   <g key={m.id} onPointerDown={startMoveMaterial(m.id)} style={{ cursor: "grab" }}>
                     {m.type === "cone" && (
-                      <polygon points={`${m.x},${m.y - 9} ${m.x - 7},${m.y + 8} ${m.x + 7},${m.y + 8}`} fill="#f97316" stroke="#7c2d12" strokeWidth={1} />
+                      <>
+                        <ellipse cx={m.x} cy={m.y + 8.5} rx={7} ry={2.2} fill="#000" opacity={0.28} />
+                        <polygon points={`${m.x},${m.y - 9} ${m.x - 7},${m.y + 8} ${m.x + 7},${m.y + 8}`} fill="url(#coneGrad)" stroke="#7c2d12" strokeWidth={1} filter="url(#softShadow)" />
+                        <rect x={m.x - 5} y={m.y + 1} width={10} height={2} fill="#fff7ed" opacity={0.85} />
+                      </>
                     )}
                     {m.type === "pole" && (
                       <>
-                        <rect x={m.x - 2.5} y={m.y - 16} width={5} height={32} rx={2} fill="#ef4444" />
+                        <ellipse cx={m.x} cy={m.y + 16.5} rx={3.5} ry={1.6} fill="#000" opacity={0.28} />
+                        <rect x={m.x - 2.5} y={m.y - 16} width={5} height={32} rx={2.5} fill="url(#poleGrad)" stroke="#7f1d1d" strokeWidth={0.6} filter="url(#softShadow)" />
                         <rect x={m.x - 2.5} y={m.y - 4} width={5} height={8} fill="#f8fafc" />
                       </>
                     )}
                     {m.type === "biggoal" && (
-                      <g transform={`rotate(${m.rotation || 0} ${m.x} ${m.y})`}>
-                        <rect x={m.x - 35} y={m.y - 13} width={70} height={26} fill="rgba(255,255,255,0.08)" stroke="#f1f5f9" strokeWidth={2.5} />
-                      </g>
+                      <GoalGraphic x={m.x} y={m.y} w={70} h={26} rotation={m.rotation || 0} />
                     )}
                     {isActive("material", m.id) && (
                       <>
@@ -1814,9 +1760,7 @@ export default function EIIEditor() {
                 ))}
                 {miniGoals.map((g) => (
                   <g key={g.id} onPointerDown={startMoveGoal(g.id)} style={{ cursor: "grab" }}>
-                    <g transform={`rotate(${g.rotation || 0} ${g.x} ${g.y})`}>
-                      <rect x={g.x - 20} y={g.y - 8} width={40} height={16} fill="rgba(255,255,255,0.08)" stroke="#f1f5f9" strokeWidth={2} />
-                    </g>
+                    <GoalGraphic x={g.x} y={g.y} w={40} h={16} rotation={g.rotation || 0} />
                     {isActive("goal", g.id) && (
                       <>
                         <text x={g.x - 10} y={g.y - 14} textAnchor="middle" fontSize="13" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); removeMiniGoal(g.id); }} style={{ cursor: "pointer" }}>✕</text>
@@ -1827,7 +1771,8 @@ export default function EIIEditor() {
                 ))}
                 {balls.map((b) => (
                   <g key={b.id} onPointerDown={startMoveBall(b.id)} style={{ cursor: "grab" }}>
-                    <circle cx={b.x} cy={b.y} r={7} fill="#f8fafc" stroke="#111827" strokeWidth={1.3} />
+                    <ellipse cx={b.x} cy={b.y + 6.5} rx={6} ry={1.8} fill="#000" opacity={0.25} />
+                    <circle cx={b.x} cy={b.y} r={7} fill="url(#grad-ball)" stroke="#111827" strokeWidth={1.3} filter="url(#softShadow)" />
                     <circle cx={b.x} cy={b.y} r={2.4} fill="#111827" />
                     {isActive("ball", b.id) && (
                       <text x={b.x} y={b.y - 12} textAnchor="middle" fontSize="12" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); removeBall(b.id); }} style={{ cursor: "pointer" }}>✕</text>
@@ -1836,6 +1781,7 @@ export default function EIIEditor() {
                 ))}
                 {players.map((p) => (
                   <g key={p.id}>
+                    <ellipse cx={p.x} cy={p.y + PLAYER_R + 3} rx={PLAYER_R * 0.85} ry={PLAYER_R * 0.28} fill="#000" opacity={0.25} />
                     <circle
                       cx={p.x} cy={p.y} r={PLAYER_R + 4}
                       fill={ROLE_RING[p.role]}
@@ -1845,9 +1791,10 @@ export default function EIIEditor() {
                     />
                     <circle
                       cx={p.x} cy={p.y} r={PLAYER_R}
-                      fill={TEAM_COLOR[p.team]} stroke="#111827" strokeWidth={1.5}
+                      fill={`url(#grad-${p.team})`} stroke="#111827" strokeWidth={1.5}
                       onPointerDown={startMovePlayer(p.id)}
                       style={{ cursor: "grab" }}
+                      filter="url(#softShadow)"
                     />
                     {p.pos && (
                       <text x={p.x} y={p.y + 3} textAnchor="middle" fontSize="8" fontWeight="700" fill={p.team === "yellow" || p.team === "comodin" ? "#111827" : "#f8fafc"} pointerEvents="none" transform={halfMode ? `rotate(-90 ${p.x} ${p.y})` : undefined}>
@@ -1864,11 +1811,13 @@ export default function EIIEditor() {
                 ))}
                 {goalkeepers.map((k) => (
                   <g key={k.id}>
+                    <ellipse cx={k.x} cy={k.y + PLAYER_R + 3} rx={PLAYER_R * 0.85} ry={PLAYER_R * 0.28} fill="#000" opacity={0.25} />
                     <circle
                       cx={k.x} cy={k.y} r={PLAYER_R}
-                      fill="#0f172a" stroke="#f8fafc" strokeWidth={1.5}
+                      fill="url(#grad-keeper)" stroke="#f8fafc" strokeWidth={1.5}
                       onPointerDown={startMoveKeeper(k.id)}
                       style={{ cursor: "grab" }}
+                      filter="url(#softShadow)"
                     />
                     <text x={k.x} y={k.y + 4} textAnchor="middle" fontSize="11" fontWeight="700" fill="#f8fafc" pointerEvents="none">P</text>
                     <text x={k.x} y={k.y - 20} textAnchor="middle" fontSize="14" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); removeGoalkeeper(k.id); }} style={{ cursor: "pointer" }}>{isActive("keeper", k.id) ? "✕" : ""}</text>
