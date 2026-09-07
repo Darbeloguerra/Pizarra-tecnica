@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { Square, Copy, Circle, Disc, RectangleHorizontal, RotateCcw, Info, Settings2, Columns2, Rows2, MousePointer2, Minus, ArrowRight, Shapes, Download } from "lucide-react";
+import { Square, Copy, Circle, Disc, RectangleHorizontal, RotateCcw, Info, Settings2, Columns2, Rows2, MousePointer2, Minus, ArrowRight, Shapes, Download, Zap } from "lucide-react";
 const API_URL = "https://script.google.com/macros/s/AKfycbzjbXHe8QnQIQFUr79FKRGvPENinnVoSMhZPGqaYWEZdYve81RF0JpRs7-P3YKHvBQ/exec";
 async function apiGet(action) {
   const res = await fetch(`${API_URL}?action=${action}`);
@@ -126,6 +126,24 @@ function curveControlPoint(x1, y1, x2, y2) {
   const offset = len * 0.28;
   return { cx: (x1 + x2) / 2 - (dy / len) * offset, cy: (y1 + y2) / 2 + (dx / len) * offset };
 }
+// Genera una flecha en zigzag entre dos puntos: el tamaño (número de "dientes") se adapta
+// a la longitud total, igual que una línea o flecha recta, para que se pueda dibujar corta o larga.
+function zigzagPathD(x1, y1, x2, y2, amplitude = 6, wavelength = 13) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len, uy = dy / len;
+  const px = -uy, py = ux;
+  const segments = Math.max(2, Math.round(len / wavelength));
+  const step = len / segments;
+  let d = `M ${x1} ${y1}`;
+  for (let i = 1; i < segments; i++) {
+    const t = i * step;
+    const side = i % 2 === 1 ? 1 : -1;
+    d += ` L ${x1 + ux * t + px * amplitude * side} ${y1 + uy * t + py * amplitude * side}`;
+  }
+  d += ` L ${x2} ${y2}`;
+  return d;
+}
 // Portería con postes redondeados (degradado metálico) y red de verdad (patrón de rombos),
 // en vez de un simple rectángulo plano. w/h son las medidas totales, centradas en (x, y).
 function GoalGraphic({ x, y, w, h, rotation = 0, opacity = 1 }) {
@@ -193,6 +211,7 @@ export default function EIIEditor() {
   const [markerDraft, setMarkerDraft] = useState(null);
   const [materials, setMaterials] = useState([]);
   const [nextMaterialId, setNextMaterialId] = useState(1);
+  const [materialColor, setMaterialColor] = useState("#f97316");
   const [texts, setTexts] = useState([]);
   const [nextTextId, setNextTextId] = useState(1);
   const [editingTextId, setEditingTextId] = useState(null);
@@ -219,7 +238,6 @@ export default function EIIEditor() {
   const [libBusy, setLibBusy] = useState(false);
   const [libError, setLibError] = useState(null);
   const [activeObj, setActiveObj] = useState(null);
-  const toggleActive = (kind, id) => setActiveObj((cur) => (cur && cur.kind === kind && cur.id === id ? null : { kind, id }));
   const isActive = (kind, id) => !!activeObj && activeObj.kind === kind && activeObj.id === id;
   // Vista: "full" muestra todo el campo; "half" recorta EXACTAMENTE la mitad izquierda
   // (sin invadir nada del campo contrario) y la gira 90° para que ocupe el ancho
@@ -231,34 +249,52 @@ export default function EIIEditor() {
   const vbY = -MARGIN;
   const vbW = VB_W + 2 * MARGIN;
   const vbH = VB_H + 2 * MARGIN;
-  // Ancho visible = altura del campo (+márgenes arriba/abajo). Alto visible = solo hasta
-  // la línea de medio campo (sin margen extra hacia el campo contrario).
+  // Ancho visible = altura del campo (+márgenes arriba/abajo). Alto visible = hasta la línea
+  // de medio campo + un pequeño colchón (para que no se corte nada colocado justo ahí),
+  // sin llegar a invadir de verdad el campo contrario.
+  const HALF_END_PAD = 8 * SCALE;
   const halfDispW = VB_H + 2 * MARGIN;
-  const halfDispH = VB_W / 2 + MARGIN;
+  const halfDispH = VB_W / 2 + MARGIN + HALF_END_PAD;
   const halfTransform = `matrix(0,1,-1,0,${VB_H + MARGIN},${MARGIN})`;
   const ZOOM_PAD = 2 * SCALE; // 2 m de aire alrededor de la zona al hacer zoom
   const zoomedZone = zoomedZoneId ? zones.find((z) => z.id === zoomedZoneId) || null : null;
   const zoomVB = zoomedZone
     ? { x: zoomedZone.x - ZOOM_PAD, y: zoomedZone.y - ZOOM_PAD, w: zoomedZone.w + 2 * ZOOM_PAD, h: zoomedZone.h + 2 * ZOOM_PAD }
     : null;
+  // "preserveAspectRatio=xMidYMid meet" hace que el SVG deje bandas vacías (arriba/abajo
+  // o a los lados) cuando la proporción del contenedor no coincide EXACTAMENTE con la del
+  // viewBox (algo muy habitual en móvil). Sin contar esas bandas, un clic cerca de los
+  // bordes se traduce a un punto desplazado del real, y arrastrar líneas, zonas o tiradores
+  // de resize se siente impreciso o directamente "no funciona". fitBox calcula el recuadro
+  // real donde se dibuja el contenido dentro del elemento, para restar el desplazamiento.
+  const fitBox = useCallback((rect, vbWidth, vbHeight) => {
+    const boxAspect = rect.width / rect.height;
+    const vbAspect = vbWidth / vbHeight;
+    if (boxAspect > vbAspect) {
+      const w = rect.height * vbAspect;
+      return { w, h: rect.height, offX: (rect.width - w) / 2, offY: 0 };
+    }
+    const h = rect.width / vbAspect;
+    return { w: rect.width, h, offX: 0, offY: (rect.height - h) / 2 };
+  }, []);
   const toSvgPoint = useCallback((clientX, clientY) => {
     const rect = svgRef.current.getBoundingClientRect();
     if (zoomVB) {
-      const sx = zoomVB.w / rect.width;
-      const sy = zoomVB.h / rect.height;
-      return { x: (clientX - rect.left) * sx + zoomVB.x, y: (clientY - rect.top) * sy + zoomVB.y };
+      const { w, h, offX, offY } = fitBox(rect, zoomVB.w, zoomVB.h);
+      const sx = zoomVB.w / w, sy = zoomVB.h / h;
+      return { x: (clientX - rect.left - offX) * sx + zoomVB.x, y: (clientY - rect.top - offY) * sy + zoomVB.y };
     }
     if (halfMode) {
-      const sx = halfDispW / rect.width;
-      const sy = halfDispH / rect.height;
-      const vx = (clientX - rect.left) * sx;
-      const vy = (clientY - rect.top) * sy;
+      const { w, h, offX, offY } = fitBox(rect, halfDispW, halfDispH);
+      const sx = halfDispW / w, sy = halfDispH / h;
+      const vx = (clientX - rect.left - offX) * sx;
+      const vy = (clientY - rect.top - offY) * sy;
       return { x: vy - MARGIN, y: VB_H + MARGIN - vx };
     }
-    const sx = vbW / rect.width;
-    const sy = vbH / rect.height;
-    return { x: (clientX - rect.left) * sx + vbX, y: (clientY - rect.top) * sy + vbY };
-  }, [halfMode, vbW, vbH, vbX, vbY, halfDispW, halfDispH, zoomVB]);
+    const { w, h, offX, offY } = fitBox(rect, vbW, vbH);
+    const sx = vbW / w, sy = vbH / h;
+    return { x: (clientX - rect.left - offX) * sx + vbX, y: (clientY - rect.top - offY) * sy + vbY };
+  }, [halfMode, vbW, vbH, vbX, vbY, halfDispW, halfDispH, zoomVB, fitBox]);
   // Imán invisible: al soltar un objeto puntual (portería, jugador, material...) cerca de
   // cualquier "guía" de la zona o subzona ACTIVA en ese momento (borde izq./der./arriba/abajo,
   // centro, o el punto medio de cada lado) — solo la seleccionada, no todas las zonas del campo
@@ -322,29 +358,27 @@ export default function EIIEditor() {
       const gridOn = viewMode !== "blank";
       const sg = (v) => (gridOn ? snapGrid(v) : v);
       if (d.type === "create") {
-        const x = sg(Math.min(d.startX, p.x));
-        const y = sg(Math.min(d.startY, p.y));
-        const w = sg(Math.abs(p.x - d.startX));
-        const h = sg(Math.abs(p.y - d.startY));
-        setDraftZone({ x, y, w, h });
+        const sx1 = sg(d.startX), sy1 = sg(d.startY), sx2 = sg(p.x), sy2 = sg(p.y);
+        setDraftZone({ x: Math.min(sx1, sx2), y: Math.min(sy1, sy2), w: Math.abs(sx2 - sx1), h: Math.abs(sy2 - sy1) });
       } else if (d.type === "moveZone") {
         setZones((zs) =>
-          zs.map((z) => (z.id === d.id ? { ...z, x: sg(clamp(p.x - d.offX, 0, VB_W - z.w)), y: sg(clamp(p.y - d.offY, 0, VB_H - z.h)) } : z))
+          zs.map((z) => (z.id === d.id ? { ...z, x: clamp(sg(p.x - d.offX), 0, VB_W - z.w), y: clamp(sg(p.y - d.offY), 0, VB_H - z.h) } : z))
         );
       } else if (d.type === "resize") {
         setZones((zs) =>
           zs.map((z) => {
             if (z.id !== d.id) return z;
             let { x, y, w, h } = d.orig;
-            if (d.corner.includes("e")) w = sg(clamp(p.x - x, MIN_ZONE_PX, VB_W - x));
-            if (d.corner.includes("s")) h = sg(clamp(p.y - y, MIN_ZONE_PX, VB_H - y));
+            const sxp = sg(p.x), syp = sg(p.y);
+            if (d.corner.includes("e")) w = clamp(sxp - x, MIN_ZONE_PX, VB_W - x);
+            if (d.corner.includes("s")) h = clamp(syp - y, MIN_ZONE_PX, VB_H - y);
             if (d.corner.includes("w")) {
-              const newX = sg(clamp(p.x, 0, d.orig.x + d.orig.w - MIN_ZONE_PX));
+              const newX = clamp(sxp, 0, d.orig.x + d.orig.w - MIN_ZONE_PX);
               w = d.orig.x + d.orig.w - newX;
               x = newX;
             }
             if (d.corner.includes("n")) {
-              const newY = sg(clamp(p.y, 0, d.orig.y + d.orig.h - MIN_ZONE_PX));
+              const newY = clamp(syp, 0, d.orig.y + d.orig.h - MIN_ZONE_PX);
               h = d.orig.y + d.orig.h - newY;
               y = newY;
             }
@@ -380,16 +414,15 @@ export default function EIIEditor() {
       } else if (d.type === "drawLine") {
         setLineDraft({ x1: d.startX, y1: d.startY, x2: p.x, y2: p.y });
       } else if (d.type === "drawMarker") {
-        const x = sg(Math.min(d.startX, p.x));
-        const y = sg(Math.min(d.startY, p.y));
-        const w = sg(Math.abs(p.x - d.startX));
-        const h = sg(Math.abs(p.y - d.startY));
-        setMarkerDraft({ x, y, w, h });
+        const sx1 = sg(d.startX), sy1 = sg(d.startY), sx2 = sg(p.x), sy2 = sg(p.y);
+        setMarkerDraft({ x: Math.min(sx1, sx2), y: Math.min(sy1, sy2), w: Math.abs(sx2 - sx1), h: Math.abs(sy2 - sy1) });
       } else if (d.type === "moveLine") {
         setLines((ls) => ls.map((l) => (l.id === d.id ? { ...l, x1: l.x1 + (p.x - d.lastX), y1: l.y1 + (p.y - d.lastY), x2: l.x2 + (p.x - d.lastX), y2: l.y2 + (p.y - d.lastY) } : l)));
         dragRef.current = { ...d, lastX: p.x, lastY: p.y };
+      } else if (d.type === "resizeLineEnd") {
+        setLines((ls) => ls.map((l) => (l.id === d.id ? (d.end === 1 ? { ...l, x1: p.x, y1: p.y } : { ...l, x2: p.x, y2: p.y }) : l)));
       } else if (d.type === "moveMarker") {
-        setMarkers((ms) => ms.map((m) => (m.id === d.id ? { ...m, x: sg(clamp(p.x - d.offX, -MARGIN, VB_W + MARGIN - m.w)), y: sg(clamp(p.y - d.offY, -MARGIN, VB_H + MARGIN - m.h)) } : m)));
+        setMarkers((ms) => ms.map((m) => (m.id === d.id ? { ...m, x: clamp(sg(p.x - d.offX), -MARGIN, VB_W + MARGIN - m.w), y: clamp(sg(p.y - d.offY), -MARGIN, VB_H + MARGIN - m.h) } : m)));
       } else if (d.type === "moveMaterial") {
         setMaterials((ms) => ms.map((m) => {
           if (m.id !== d.id) return m;
@@ -419,7 +452,17 @@ export default function EIIEditor() {
         setLineDraft((ld) => {
           if (ld && Math.hypot(ld.x2 - ld.x1, ld.y2 - ld.y1) >= 10) {
             const id = nextLineId;
-            setLines((ls) => [...ls, { id, ...ld, style: lineStyle, arrow: drawTool === "arrow", color: drawColor, curve: lineCurve }]);
+            setLines((ls) => [
+              ...ls,
+              {
+                id, ...ld,
+                style: lineStyle,
+                arrow: drawTool === "arrow" || drawTool === "zigzag",
+                color: drawColor,
+                curve: drawTool === "line" || drawTool === "arrow" ? lineCurve : false,
+                zigzag: drawTool === "zigzag",
+              },
+            ]);
             setNextLineId((n) => n + 1);
           }
           return null;
@@ -445,7 +488,7 @@ export default function EIIEditor() {
     };
   }, [toSvgPoint, nextZoneId, drawTool, lineStyle, lineCurve, markerShape, drawColor, nextLineId, nextMarkerId, viewMode, snapToZoneCenter]);
   const startCreate = (e) => {
-    if (drawTool === "line" || drawTool === "arrow") {
+    if (drawTool === "line" || drawTool === "arrow" || drawTool === "zigzag") {
       const p = toSvgPoint(e.clientX, e.clientY);
       dragRef.current = { type: "drawLine", startX: p.x, startY: p.y };
       setLineDraft({ x1: p.x, y1: p.y, x2: p.x, y2: p.y });
@@ -526,21 +569,21 @@ export default function EIIEditor() {
   };
   const startMovePlayer = (id) => (e) => {
     e.stopPropagation();
-    toggleActive("player", id);
+    setActiveObj({ kind: "player", id });
     const pl = players.find((p) => p.id === id);
     const p = toSvgPoint(e.clientX, e.clientY);
     dragRef.current = { type: "movePlayer", id, offX: p.x - pl.x, offY: p.y - pl.y };
   };
   const startMoveBall = (id) => (e) => {
     e.stopPropagation();
-    toggleActive("ball", id);
+    setActiveObj({ kind: "ball", id });
     const b = balls.find((x) => x.id === id);
     const p = toSvgPoint(e.clientX, e.clientY);
     dragRef.current = { type: "moveBall", id, offX: p.x - b.x, offY: p.y - b.y };
   };
   const startMoveGoal = (id) => (e) => {
     e.stopPropagation();
-    toggleActive("goal", id);
+    setActiveObj({ kind: "goal", id });
     const g = miniGoals.find((x) => x.id === id);
     const p = toSvgPoint(e.clientX, e.clientY);
     dragRef.current = { type: "moveGoal", id, offX: p.x - g.x, offY: p.y - g.y };
@@ -569,7 +612,7 @@ export default function EIIEditor() {
   const removeBall = (id) => setBalls((bs) => bs.filter((b) => b.id !== id));
   const startMoveKeeper = (id) => (e) => {
     e.stopPropagation();
-    toggleActive("keeper", id);
+    setActiveObj({ kind: "keeper", id });
     const k = goalkeepers.find((x) => x.id === id);
     const p = toSvgPoint(e.clientX, e.clientY);
     dragRef.current = { type: "moveKeeper", id, offX: p.x - k.x, offY: p.y - k.y };
@@ -591,15 +634,34 @@ export default function EIIEditor() {
   const rotateMiniGoal = (id) => setMiniGoals((gs) => gs.map((g) => (g.id === id ? { ...g, rotation: ((g.rotation || 0) + 45) % 360 } : g)));
   const startMoveLine = (id) => (e) => {
     e.stopPropagation();
-    toggleActive("line", id);
+    setActiveObj({ kind: "line", id });
     const p = toSvgPoint(e.clientX, e.clientY);
     dragRef.current = { type: "moveLine", id, lastX: p.x, lastY: p.y };
   };
+  const startResizeLineEnd = (id, end) => (e) => {
+    e.stopPropagation();
+    setActiveObj({ kind: "line", id });
+    dragRef.current = { type: "resizeLineEnd", id, end };
+  };
   const removeLine = (id) => setLines((ls) => ls.filter((l) => l.id !== id));
   const flipLine = (id) => setLines((ls) => ls.map((l) => (l.id === id ? { ...l, x1: l.x2, y1: l.y2, x2: l.x1, y2: l.y1 } : l)));
+  const rotateLine = (id) =>
+    setLines((ls) =>
+      ls.map((l) => {
+        if (l.id !== id) return l;
+        const cx = (l.x1 + l.x2) / 2, cy = (l.y1 + l.y2) / 2;
+        const rad = (15 * Math.PI) / 180;
+        const rot = (px, py) => ({
+          x: cx + (px - cx) * Math.cos(rad) - (py - cy) * Math.sin(rad),
+          y: cy + (px - cx) * Math.sin(rad) + (py - cy) * Math.cos(rad),
+        });
+        const p1 = rot(l.x1, l.y1), p2 = rot(l.x2, l.y2);
+        return { ...l, x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
+      })
+    );
   const startMoveMarker = (marker) => (e) => {
     e.stopPropagation();
-    toggleActive("marker", marker.id);
+    setActiveObj({ kind: "marker", id: marker.id });
     const p = toSvgPoint(e.clientX, e.clientY);
     dragRef.current = { type: "moveMarker", id: marker.id, offX: p.x - marker.x, offY: p.y - marker.y };
   };
@@ -607,7 +669,7 @@ export default function EIIEditor() {
   const rotateMarker = (id) => setMarkers((ms) => ms.map((m) => (m.id === id ? { ...m, rotation: ((m.rotation || 0) + 45) % 360 } : m)));
   const startMoveMaterial = (id) => (e) => {
     e.stopPropagation();
-    toggleActive("material", id);
+    setActiveObj({ kind: "material", id });
     const m = materials.find((x) => x.id === id);
     const p = toSvgPoint(e.clientX, e.clientY);
     dragRef.current = { type: "moveMaterial", id, offX: p.x - m.x, offY: p.y - m.y };
@@ -615,13 +677,22 @@ export default function EIIEditor() {
   const addMaterial = (type) => {
     const cx = zones.find((z) => z.id === selectedZoneId);
     const base = cx ? { x: cx.x + cx.w / 2, y: cx.y + cx.h / 2 } : { x: VB_W / 2, y: VB_H / 2 };
-    setMaterials((ms) => [...ms, { id: nextMaterialId, type, x: base.x + ((ms.length * 13) % 60) - 30, y: base.y + ((ms.length * 9) % 40) - 20, rotation: 0 }]);
+    const color = type === "cone" || type === "pole" ? materialColor : undefined;
+    setMaterials((ms) => [...ms, { id: nextMaterialId, type, color, x: base.x + ((ms.length * 13) % 60) - 30, y: base.y + ((ms.length * 9) % 40) - 20, rotation: 0 }]);
     setNextMaterialId((n) => n + 1);
+  };
+  // Cambia el color: si hay un cono/pica seleccionado en ese momento, lo recolorea directamente;
+  // si no, solo actualiza el color por defecto para el próximo que se coloque.
+  const pickMaterialColor = (c) => {
+    setMaterialColor(c);
+    if (activeObj?.kind === "material") {
+      setMaterials((ms) => ms.map((m) => (m.id === activeObj.id && (m.type === "cone" || m.type === "pole") ? { ...m, color: c } : m)));
+    }
   };
   const removeMaterial = (id) => setMaterials((ms) => ms.filter((m) => m.id !== id));
   const startMoveText = (id) => (e) => {
     e.stopPropagation();
-    toggleActive("text", id);
+    setActiveObj({ kind: "text", id });
     const t = texts.find((x) => x.id === id);
     const p = toSvgPoint(e.clientX, e.clientY);
     dragRef.current = { type: "moveText", id, offX: p.x - t.x, offY: p.y - t.y };
@@ -1430,6 +1501,13 @@ export default function EIIEditor() {
               <ArrowRight size={16} />
             </button>
             <button
+              onClick={() => setDrawTool("zigzag")}
+              title="Flecha en zigzag"
+              className={`w-9 h-9 rounded-md border flex items-center justify-center ${drawTool === "zigzag" ? "bg-emerald-600 border-emerald-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300"}`}
+            >
+              <Zap size={16} />
+            </button>
+            <button
               onClick={() => setDrawTool("marker")}
               title="Marcar zona (solo visual)"
               className={`w-9 h-9 rounded-md border flex items-center justify-center ${drawTool === "marker" ? "bg-emerald-600 border-emerald-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300"}`}
@@ -1443,7 +1521,7 @@ export default function EIIEditor() {
             >
               T
             </button>
-            {(drawTool === "line" || drawTool === "arrow") && (
+            {(drawTool === "line" || drawTool === "arrow" || drawTool === "zigzag") && (
               <div className="flex flex-col gap-1 pt-1 border-t border-slate-800 w-full items-center">
                 <button
                   onClick={() => setLineStyle("solid")}
@@ -1459,13 +1537,15 @@ export default function EIIEditor() {
                 >
                   ┄┄
                 </button>
-                <button
-                  onClick={() => setLineCurve((c) => !c)}
-                  title={lineCurve ? "Curva (toca para recta)" : "Recta (toca para curva)"}
-                  className={`w-9 h-7 rounded-md border flex items-center justify-center text-[11px] ${lineCurve ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}
-                >
-                  ⌒
-                </button>
+                {(drawTool === "line" || drawTool === "arrow") && (
+                  <button
+                    onClick={() => setLineCurve((c) => !c)}
+                    title={lineCurve ? "Curva (toca para recta)" : "Recta (toca para curva)"}
+                    className={`w-9 h-7 rounded-md border flex items-center justify-center text-[11px] ${lineCurve ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}
+                  >
+                    ⌒
+                  </button>
+                )}
               </div>
             )}
             {drawTool === "marker" && (
@@ -1476,7 +1556,7 @@ export default function EIIEditor() {
                 <button onClick={() => setMarkerShape("rhombus")} title="Rombo" className={`w-full h-7 rounded-md border flex items-center justify-center ${markerShape === "rhombus" ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}>◇</button>
               </div>
             )}
-            {(drawTool === "line" || drawTool === "arrow" || drawTool === "marker" || drawTool === "text") && (
+            {(drawTool === "line" || drawTool === "arrow" || drawTool === "zigzag" || drawTool === "marker" || drawTool === "text") && (
               <div className="grid grid-cols-2 gap-1 pt-1 border-t border-slate-800 w-full">
                 {COLOR_PALETTE.map((c) => (
                   <button
@@ -1690,45 +1770,68 @@ export default function EIIEditor() {
                   const color = l.color || "#facc15";
                   const dash = l.style === "dashed" ? "10 8" : undefined;
                   const markerEnd = l.arrow ? `url(#arrowhead-${color.replace("#", "")})` : undefined;
-                  const { cx, cy } = curveControlPoint(l.x1, l.y1, l.x2, l.y2);
+                  let pathD = null, midX, midY;
+                  if (l.curve) {
+                    const { cx, cy } = curveControlPoint(l.x1, l.y1, l.x2, l.y2);
+                    pathD = `M ${l.x1} ${l.y1} Q ${cx} ${cy} ${l.x2} ${l.y2}`;
+                    midX = cx; midY = cy;
+                  } else if (l.zigzag) {
+                    pathD = zigzagPathD(l.x1, l.y1, l.x2, l.y2);
+                    midX = (l.x1 + l.x2) / 2; midY = (l.y1 + l.y2) / 2;
+                  } else {
+                    midX = (l.x1 + l.x2) / 2; midY = (l.y1 + l.y2) / 2;
+                  }
                   return (
                     <g key={l.id}>
-                      {l.curve ? (
+                      {/* Trazo invisible mucho más ancho: es el área real de toque para arrastrar, ya que la línea
+                          visible es demasiado fina para el dedo. pointerEvents="all" (en vez de "stroke") porque
+                          "stroke" no se soporta bien en todos los navegadores/móviles con un trazo transparente. */}
+                      {pathD ? (
+                        <path d={pathD} fill="none" stroke="#000" strokeOpacity={0} strokeWidth={22} strokeLinecap="round" strokeLinejoin="round" pointerEvents="all" onPointerDown={startMoveLine(l.id)} style={{ cursor: "move" }} />
+                      ) : (
+                        <line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke="#000" strokeOpacity={0} strokeWidth={22} strokeLinecap="round" pointerEvents="all" onPointerDown={startMoveLine(l.id)} style={{ cursor: "move" }} />
+                      )}
+                      {pathD ? (
                         <path
-                          d={`M ${l.x1} ${l.y1} Q ${cx} ${cy} ${l.x2} ${l.y2}`}
-                          fill="none" stroke={color} strokeWidth={3.5} strokeLinecap="round"
-                          strokeDasharray={dash} markerEnd={markerEnd}
-                          onPointerDown={startMoveLine(l.id)} style={{ cursor: "move" }}
+                          d={pathD}
+                          fill="none" stroke={color} strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round"
+                          strokeDasharray={dash} markerEnd={markerEnd} pointerEvents="none"
                         />
                       ) : (
                         <line
                           x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2}
                           stroke={color} strokeWidth={3.5} strokeLinecap="round"
-                          strokeDasharray={dash} markerEnd={markerEnd}
-                          onPointerDown={startMoveLine(l.id)} style={{ cursor: "move" }}
+                          strokeDasharray={dash} markerEnd={markerEnd} pointerEvents="none"
                         />
                       )}
                       {isActive("line", l.id) && (
                         <>
-                          <circle cx={l.curve ? cx : (l.x1 + l.x2) / 2} cy={l.curve ? cy : (l.y1 + l.y2) / 2} r={9} fill="#0f172a" fillOpacity={0.85} stroke={color} strokeWidth={1.2} onPointerDown={(e) => { e.stopPropagation(); removeLine(l.id); }} style={{ cursor: "pointer" }} />
-                          <text x={l.curve ? cx : (l.x1 + l.x2) / 2} y={(l.curve ? cy : (l.y1 + l.y2) / 2) + 3.5} textAnchor="middle" fontSize="10" fill="#f1f5f9" pointerEvents="none">✕</text>
-                          {l.arrow && (
-                            <>
-                              <circle cx={(l.curve ? cx : (l.x1 + l.x2) / 2) - 20} cy={l.curve ? cy : (l.y1 + l.y2) / 2} r={9} fill="#0f172a" fillOpacity={0.85} stroke={color} strokeWidth={1.2} onPointerDown={(e) => { e.stopPropagation(); flipLine(l.id); }} style={{ cursor: "pointer" }} />
-                              <text x={(l.curve ? cx : (l.x1 + l.x2) / 2) - 20} y={(l.curve ? cy : (l.y1 + l.y2) / 2) + 3.5} textAnchor="middle" fontSize="10" fill="#f1f5f9" pointerEvents="none">⟳</text>
-                            </>
-                          )}
+                          {/* Tiradores en los extremos: arrastrar cualquiera de los dos amplía/recorta o reorienta la línea o flecha */}
+                          <circle cx={l.x1} cy={l.y1} r={8} fill="#0f172a" fillOpacity={0.9} stroke={color} strokeWidth={1.4} onPointerDown={startResizeLineEnd(l.id, 1)} style={{ cursor: "crosshair" }} />
+                          <circle cx={l.x2} cy={l.y2} r={8} fill="#0f172a" fillOpacity={0.9} stroke={color} strokeWidth={1.4} onPointerDown={startResizeLineEnd(l.id, 2)} style={{ cursor: "crosshair" }} />
+                          <circle cx={midX - 40} cy={midY} r={9} fill="#0f172a" fillOpacity={0.85} stroke={color} strokeWidth={1.2} onPointerDown={(e) => { e.stopPropagation(); rotateLine(l.id); }} style={{ cursor: "pointer" }} />
+                          <text x={midX - 40} y={midY + 3.5} textAnchor="middle" fontSize="10" fill="#f1f5f9" pointerEvents="none">⟲</text>
+                          <circle cx={midX - 20} cy={midY} r={9} fill="#0f172a" fillOpacity={0.85} stroke={color} strokeWidth={1.2} onPointerDown={(e) => { e.stopPropagation(); flipLine(l.id); }} style={{ cursor: "pointer" }} />
+                          <text x={midX - 20} y={midY + 3.5} textAnchor="middle" fontSize="10" fill="#f1f5f9" pointerEvents="none">⟳</text>
+                          <circle cx={midX} cy={midY} r={9} fill="#0f172a" fillOpacity={0.85} stroke={color} strokeWidth={1.2} onPointerDown={(e) => { e.stopPropagation(); removeLine(l.id); }} style={{ cursor: "pointer" }} />
+                          <text x={midX} y={midY + 3.5} textAnchor="middle" fontSize="10" fill="#f1f5f9" pointerEvents="none">✕</text>
                         </>
                       )}
                     </g>
                   );
                 })}
                 {lineDraft && (() => {
-                  const { cx, cy } = curveControlPoint(lineDraft.x1, lineDraft.y1, lineDraft.x2, lineDraft.y2);
                   const dash = lineStyle === "dashed" ? "10 8" : undefined;
-                  const markerEnd = drawTool === "arrow" ? `url(#arrowhead-${drawColor.replace("#", "")})` : undefined;
-                  return lineCurve ? (
-                    <path d={`M ${lineDraft.x1} ${lineDraft.y1} Q ${cx} ${cy} ${lineDraft.x2} ${lineDraft.y2}`} fill="none" stroke={drawColor} strokeWidth={3.5} strokeLinecap="round" opacity={0.8} strokeDasharray={dash} markerEnd={markerEnd} />
+                  const markerEnd = drawTool === "arrow" || drawTool === "zigzag" ? `url(#arrowhead-${drawColor.replace("#", "")})` : undefined;
+                  let pathD = null;
+                  if (drawTool === "zigzag") {
+                    pathD = zigzagPathD(lineDraft.x1, lineDraft.y1, lineDraft.x2, lineDraft.y2);
+                  } else if (lineCurve) {
+                    const { cx, cy } = curveControlPoint(lineDraft.x1, lineDraft.y1, lineDraft.x2, lineDraft.y2);
+                    pathD = `M ${lineDraft.x1} ${lineDraft.y1} Q ${cx} ${cy} ${lineDraft.x2} ${lineDraft.y2}`;
+                  }
+                  return pathD ? (
+                    <path d={pathD} fill="none" stroke={drawColor} strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round" opacity={0.8} strokeDasharray={dash} markerEnd={markerEnd} />
                   ) : (
                     <line x1={lineDraft.x1} y1={lineDraft.y1} x2={lineDraft.x2} y2={lineDraft.y2} stroke={drawColor} strokeWidth={3.5} strokeLinecap="round" opacity={0.8} strokeDasharray={dash} markerEnd={markerEnd} />
                   );
@@ -1738,14 +1841,14 @@ export default function EIIEditor() {
                     {m.type === "cone" && (
                       <g transform={`rotate(${m.rotation || 0} ${m.x} ${m.y})`}>
                         <ellipse cx={m.x} cy={m.y + 8.5} rx={7} ry={2.2} fill="#000" opacity={0.28} />
-                        <polygon points={`${m.x},${m.y - 9} ${m.x - 7},${m.y + 8} ${m.x + 7},${m.y + 8}`} fill="url(#coneGrad)" stroke="#7c2d12" strokeWidth={1} filter="url(#softShadow)" />
+                        <polygon points={`${m.x},${m.y - 9} ${m.x - 7},${m.y + 8} ${m.x + 7},${m.y + 8}`} fill={m.color || "#f97316"} stroke="#1f2937" strokeWidth={1} filter="url(#softShadow)" />
                         <rect x={m.x - 5} y={m.y + 1} width={10} height={2} fill="#fff7ed" opacity={0.85} />
                       </g>
                     )}
                     {m.type === "pole" && (
                       <g transform={`rotate(${m.rotation || 0} ${m.x} ${m.y})`}>
                         <ellipse cx={m.x} cy={m.y + 16.5} rx={3.5} ry={1.6} fill="#000" opacity={0.28} />
-                        <rect x={m.x - 2.5} y={m.y - 16} width={5} height={32} rx={2.5} fill="url(#poleGrad)" stroke="#7f1d1d" strokeWidth={0.6} filter="url(#softShadow)" />
+                        <rect x={m.x - 2.5} y={m.y - 16} width={5} height={32} rx={2.5} fill={m.color || "#ef4444"} stroke="#1f2937" strokeWidth={0.6} filter="url(#softShadow)" />
                         <rect x={m.x - 2.5} y={m.y - 4} width={5} height={8} fill="#f8fafc" />
                       </g>
                     )}
@@ -2025,11 +2128,26 @@ export default function EIIEditor() {
           <Disc size={16} /> Balón
         </button>
         <button onClick={() => addMaterial("cone")} className={`${iconBtn} ${iconBtnOff}`}>
-          <span style={{ color: "#f97316", fontSize: 16, lineHeight: "16px" }}>▲</span> Cono
+          <span style={{ color: materialColor, fontSize: 16, lineHeight: "16px" }}>▲</span> Cono
         </button>
         <button onClick={() => addMaterial("pole")} className={`${iconBtn} ${iconBtnOff}`}>
-          <span style={{ color: "#ef4444", fontSize: 16, lineHeight: "16px" }}>┃</span> Pica
+          <span style={{ color: materialColor, fontSize: 16, lineHeight: "16px" }}>┃</span> Pica
         </button>
+        <div
+          className="flex items-center gap-1 px-1"
+          title={activeObj?.kind === "material" ? "Color del cono/pica seleccionado" : "Color para el próximo cono/pica"}
+        >
+          {COLOR_PALETTE.map((c) => (
+            <button
+              key={c}
+              onClick={() => pickMaterialColor(c)}
+              title={c}
+              className="w-4 h-4 rounded-full shrink-0"
+              style={{ background: c, outline: materialColor === c ? "2px solid #34d399" : "1px solid #475569", outlineOffset: 1 }}
+            />
+          ))}
+        </div>
+        <div className="w-px h-8 bg-slate-800 mx-0.5" />
         <button onClick={addMiniGoal} className={`${iconBtn} ${iconBtnOff}`}>
           <RectangleHorizontal size={14} /> Mini portería
         </button>
