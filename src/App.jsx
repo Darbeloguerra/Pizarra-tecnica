@@ -128,18 +128,24 @@ function curveControlPoint(x1, y1, x2, y2) {
 }
 // Genera una flecha en zigzag entre dos puntos: el tamaño (número de "dientes") se adapta
 // a la longitud total, igual que una línea o flecha recta, para que se pueda dibujar corta o larga.
+// El último tramo se endereza (vuelve al eje recto) antes de llegar a (x2,y2): así el tramo final
+// queda alineado con la dirección general y la punta de flecha (que se orienta según ese último
+// tramo) apunta bien, en vez de heredar el ángulo torcido del último diente del zigzag.
 function zigzagPathD(x1, y1, x2, y2, amplitude = 6, wavelength = 13) {
   const dx = x2 - x1, dy = y2 - y1;
   const len = Math.hypot(dx, dy) || 1;
   const ux = dx / len, uy = dy / len;
   const px = -uy, py = ux;
-  const segments = Math.max(2, Math.round(len / wavelength));
-  const step = len / segments;
+  const tail = Math.min(wavelength * 0.9, len * 0.3);
+  const bodyLen = Math.max(len - tail, 0);
+  const segments = Math.max(2, Math.round(bodyLen / wavelength));
+  const step = bodyLen / segments;
   let d = `M ${x1} ${y1}`;
-  for (let i = 1; i < segments; i++) {
+  for (let i = 1; i <= segments; i++) {
     const t = i * step;
     const side = i % 2 === 1 ? 1 : -1;
-    d += ` L ${x1 + ux * t + px * amplitude * side} ${y1 + uy * t + py * amplitude * side}`;
+    const amp = i === segments ? 0 : amplitude; // último vértice del cuerpo: de vuelta al eje
+    d += ` L ${x1 + ux * t + px * amp * side} ${y1 + uy * t + py * amp * side}`;
   }
   d += ` L ${x2} ${y2}`;
   return d;
@@ -218,6 +224,8 @@ export default function EIIEditor() {
   const [editTextDraft, setEditTextDraft] = useState("");
   const [showInfo, setShowInfo] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [openPanel, setOpenPanel] = useState(null); // "herramientas" | "zonas" | "equipos" | "material" | null
+  const togglePanel = (key) => setOpenPanel((cur) => (cur === key ? null : key));
   const [sidebarTab, setSidebarTab] = useState("datos");
   const [sidebarSource, setSidebarSource] = useState("zone"); // "zone" | "marker", solo relevante si hay ambas
   const [thresholds, setThresholds] = useState({ minDistHSR: 15, minDistSprint: 18, minDistVelMax: 25 });
@@ -1469,107 +1477,197 @@ export default function EIIEditor() {
         </div>
       )}
       <div className="flex-1 flex min-h-0">
-        <div className="flex-1 min-w-0 min-h-0 p-1.5 flex gap-1.5">
-          <div className="shrink-0 w-14 flex flex-col gap-1 items-center pt-1">
-            <button
-              onClick={() => setDrawTool(null)}
-              title="Seleccionar / mover"
-              className={`w-9 h-9 rounded-md border flex items-center justify-center ${drawTool === null ? "bg-emerald-600 border-emerald-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300"}`}
-            >
-              <MousePointer2 size={16} />
+        <div className="flex-1 min-w-0 min-h-0 p-1.5 flex flex-col gap-1.5">
+          <div className="shrink-0 flex items-center gap-1.5 flex-wrap">
+            <button onClick={() => togglePanel("herramientas")} className={`${iconBtn} ${openPanel === "herramientas" ? iconBtnOn : iconBtnOff}`}>
+              <MousePointer2 size={16} /> Herramientas
             </button>
-            <button
-              onClick={() => { setZoomedZoneId(null); setViewMode((v) => (v === "full" ? "half" : v === "half" ? "blank" : "full")); }}
-              title={viewMode === "full" ? "Vista: campo completo (toca para 1/2 campo)" : viewMode === "half" ? "Vista: 1/2 campo girado (toca para sin líneas)" : "Vista: solo césped (toca para campo completo)"}
-              className={`w-9 h-9 rounded-md border flex items-center justify-center text-[10px] font-bold ${viewMode !== "full" ? "bg-emerald-600 border-emerald-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300"}`}
-            >
-              {viewMode === "full" ? <Rows2 size={16} /> : viewMode === "half" ? "1/2" : "∅"}
+            <button onClick={() => togglePanel("zonas")} className={`${iconBtn} ${openPanel === "zonas" ? iconBtnOn : iconBtnOff}`}>
+              <Square size={16} /> Zonas
             </button>
-            <div className="w-8 border-t border-slate-800 my-0.5" />
-            <button
-              onClick={() => setDrawTool("line")}
-              title="Línea"
-              className={`w-9 h-9 rounded-md border flex items-center justify-center ${drawTool === "line" ? "bg-emerald-600 border-emerald-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300"}`}
-            >
-              <Minus size={16} />
+            <button onClick={() => togglePanel("equipos")} className={`${iconBtn} ${openPanel === "equipos" ? iconBtnOn : iconBtnOff}`}>
+              <Circle size={16} /> Equipos
             </button>
-            <button
-              onClick={() => setDrawTool("arrow")}
-              title="Flecha"
-              className={`w-9 h-9 rounded-md border flex items-center justify-center ${drawTool === "arrow" ? "bg-emerald-600 border-emerald-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300"}`}
-            >
-              <ArrowRight size={16} />
+            <button onClick={() => togglePanel("material")} className={`${iconBtn} ${openPanel === "material" ? iconBtnOn : iconBtnOff}`}>
+              <Disc size={16} /> Material
             </button>
-            <button
-              onClick={() => setDrawTool("zigzag")}
-              title="Flecha en zigzag"
-              className={`w-9 h-9 rounded-md border flex items-center justify-center ${drawTool === "zigzag" ? "bg-emerald-600 border-emerald-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300"}`}
-            >
-              <Zap size={16} />
+            <button onClick={reset} className={`${iconBtn} ${iconBtnOff} ml-auto`}>
+              <RotateCcw size={16} /> Reiniciar
             </button>
-            <button
-              onClick={() => setDrawTool("marker")}
-              title="Marcar zona (solo visual)"
-              className={`w-9 h-9 rounded-md border flex items-center justify-center ${drawTool === "marker" ? "bg-emerald-600 border-emerald-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300"}`}
-            >
-              <Shapes size={16} />
-            </button>
-            <button
-              onClick={() => setDrawTool("text")}
-              title="Añadir texto"
-              className={`w-9 h-9 rounded-md border flex items-center justify-center text-sm font-bold ${drawTool === "text" ? "bg-emerald-600 border-emerald-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300"}`}
-            >
-              T
-            </button>
-            {(drawTool === "line" || drawTool === "arrow" || drawTool === "zigzag") && (
-              <div className="flex flex-col gap-1 pt-1 border-t border-slate-800 w-full items-center">
-                <button
-                  onClick={() => setLineStyle("solid")}
-                  title="Continua"
-                  className={`w-9 h-7 rounded-md border flex items-center justify-center text-[9px] ${lineStyle === "solid" ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}
-                >
-                  ──
-                </button>
-                <button
-                  onClick={() => setLineStyle("dashed")}
-                  title="Discontinua"
-                  className={`w-9 h-7 rounded-md border flex items-center justify-center text-[9px] ${lineStyle === "dashed" ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}
-                >
-                  ┄┄
-                </button>
-                {(drawTool === "line" || drawTool === "arrow") && (
+          </div>
+          {openPanel === "herramientas" && (
+            <div className="shrink-0 flex flex-wrap items-center gap-1.5 p-2 rounded-lg border border-slate-800 bg-slate-900/60">
+              <button
+                onClick={() => setDrawTool(null)}
+                title="Seleccionar / mover"
+                className={`${iconBtn} ${drawTool === null ? iconBtnOn : iconBtnOff}`}
+              >
+                <MousePointer2 size={16} /> Seleccionar
+              </button>
+              <button
+                onClick={() => { setZoomedZoneId(null); setViewMode((v) => (v === "full" ? "half" : v === "half" ? "blank" : "full")); }}
+                title={viewMode === "full" ? "Vista: campo completo (toca para 1/2 campo)" : viewMode === "half" ? "Vista: 1/2 campo girado (toca para sin líneas)" : "Vista: solo césped (toca para campo completo)"}
+                className={`${iconBtn} ${viewMode !== "full" ? iconBtnOn : iconBtnOff}`}
+              >
+                {viewMode === "full" ? <Rows2 size={16} /> : viewMode === "half" ? <Columns2 size={16} /> : <Square size={16} />}
+                {viewMode === "full" ? "Campo completo" : viewMode === "half" ? "1/2 campo" : "Solo césped"}
+              </button>
+              <div className="w-px h-8 bg-slate-800 mx-0.5" />
+              <button
+                onClick={() => setDrawTool("line")}
+                title="Línea"
+                className={`${iconBtn} ${drawTool === "line" ? iconBtnOn : iconBtnOff}`}
+              >
+                <Minus size={16} /> Línea
+              </button>
+              <button
+                onClick={() => setDrawTool("arrow")}
+                title="Flecha"
+                className={`${iconBtn} ${drawTool === "arrow" ? iconBtnOn : iconBtnOff}`}
+              >
+                <ArrowRight size={16} /> Flecha
+              </button>
+              <button
+                onClick={() => setDrawTool("zigzag")}
+                title="Flecha en zigzag"
+                className={`${iconBtn} ${drawTool === "zigzag" ? iconBtnOn : iconBtnOff}`}
+              >
+                <Zap size={16} /> Zigzag
+              </button>
+              <button
+                onClick={() => setDrawTool("marker")}
+                title="Marcar zona (solo visual)"
+                className={`${iconBtn} ${drawTool === "marker" ? iconBtnOn : iconBtnOff}`}
+              >
+                <Shapes size={16} /> Marcar zona
+              </button>
+              <button
+                onClick={() => setDrawTool("text")}
+                title="Añadir texto"
+                className={`${iconBtn} ${drawTool === "text" ? iconBtnOn : iconBtnOff}`}
+              >
+                <span className="text-sm font-bold leading-none">T</span> Texto
+              </button>
+              {(drawTool === "line" || drawTool === "arrow" || drawTool === "zigzag") && (
+                <>
+                  <div className="w-px h-8 bg-slate-800 mx-0.5" />
                   <button
-                    onClick={() => setLineCurve((c) => !c)}
-                    title={lineCurve ? "Curva (toca para recta)" : "Recta (toca para curva)"}
-                    className={`w-9 h-7 rounded-md border flex items-center justify-center text-[11px] ${lineCurve ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}
+                    onClick={() => setLineStyle("solid")}
+                    title="Continua"
+                    className={`w-9 h-9 rounded-md border flex items-center justify-center text-[10px] ${lineStyle === "solid" ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}
                   >
-                    ⌒
+                    ──
                   </button>
-                )}
-              </div>
-            )}
-            {drawTool === "marker" && (
-              <div className="grid grid-cols-2 gap-1 pt-1 border-t border-slate-800 w-full">
-                <button onClick={() => setMarkerShape("rect")} title="Rectángulo" className={`w-full h-7 rounded-md border flex items-center justify-center ${markerShape === "rect" ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}>▭</button>
-                <button onClick={() => setMarkerShape("circle")} title="Círculo" className={`w-full h-7 rounded-md border flex items-center justify-center ${markerShape === "circle" ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}>◯</button>
-                <button onClick={() => setMarkerShape("triangle")} title="Triángulo" className={`w-full h-7 rounded-md border flex items-center justify-center ${markerShape === "triangle" ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}>△</button>
-                <button onClick={() => setMarkerShape("rhombus")} title="Rombo" className={`w-full h-7 rounded-md border flex items-center justify-center ${markerShape === "rhombus" ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}>◇</button>
-              </div>
-            )}
-            {(drawTool === "line" || drawTool === "arrow" || drawTool === "zigzag" || drawTool === "marker" || drawTool === "text") && (
-              <div className="grid grid-cols-2 gap-1 pt-1 border-t border-slate-800 w-full">
+                  <button
+                    onClick={() => setLineStyle("dashed")}
+                    title="Discontinua"
+                    className={`w-9 h-9 rounded-md border flex items-center justify-center text-[10px] ${lineStyle === "dashed" ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}
+                  >
+                    ┄┄
+                  </button>
+                  {(drawTool === "line" || drawTool === "arrow") && (
+                    <button
+                      onClick={() => setLineCurve((c) => !c)}
+                      title={lineCurve ? "Curva (toca para recta)" : "Recta (toca para curva)"}
+                      className={`w-9 h-9 rounded-md border flex items-center justify-center text-[12px] ${lineCurve ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}
+                    >
+                      ⌒
+                    </button>
+                  )}
+                </>
+              )}
+              {drawTool === "marker" && (
+                <>
+                  <div className="w-px h-8 bg-slate-800 mx-0.5" />
+                  <button onClick={() => setMarkerShape("rect")} title="Rectángulo" className={`w-9 h-9 rounded-md border flex items-center justify-center ${markerShape === "rect" ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}>▭</button>
+                  <button onClick={() => setMarkerShape("circle")} title="Círculo" className={`w-9 h-9 rounded-md border flex items-center justify-center ${markerShape === "circle" ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}>◯</button>
+                  <button onClick={() => setMarkerShape("triangle")} title="Triángulo" className={`w-9 h-9 rounded-md border flex items-center justify-center ${markerShape === "triangle" ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}>△</button>
+                  <button onClick={() => setMarkerShape("rhombus")} title="Rombo" className={`w-9 h-9 rounded-md border flex items-center justify-center ${markerShape === "rhombus" ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}>◇</button>
+                </>
+              )}
+              {(drawTool === "line" || drawTool === "arrow" || drawTool === "zigzag" || drawTool === "marker" || drawTool === "text") && (
+                <>
+                  <div className="w-px h-8 bg-slate-800 mx-0.5" />
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {COLOR_PALETTE.map((c) => (
+                      <button
+                        key={c}
+                        onClick={() => setDrawColor(c)}
+                        title={c}
+                        className="w-5 h-5 rounded-full"
+                        style={{ background: c, outline: drawColor === c ? "2px solid #34d399" : "1px solid #475569", outlineOffset: 2 }}
+                      />
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+          {openPanel === "zonas" && (
+            <div className="shrink-0 flex flex-wrap items-center gap-1.5 p-2 rounded-lg border border-slate-800 bg-slate-900/60">
+              <button onClick={() => setDrawing((d) => !d)} className={`${iconBtn} ${drawing ? iconBtnOn : iconBtnOff}`}>
+                <Square size={16} /> Manual
+              </button>
+              <button onClick={addFullFieldZone} className={`${iconBtn} ${iconBtnOff}`}>
+                <Rows2 size={16} /> Campo completo
+              </button>
+              <button onClick={addHalfFieldZone} className={`${iconBtn} ${iconBtnOff}`}>
+                <Columns2 size={16} /> 1/2 campo
+              </button>
+              <button onClick={duplicateZone} disabled={!selectedZone} className={`${iconBtn} ${iconBtnOff} disabled:opacity-30`}>
+                <Copy size={16} /> Duplicar
+              </button>
+            </div>
+          )}
+          {openPanel === "equipos" && (
+            <div className="shrink-0 flex flex-wrap items-center gap-1.5 p-2 rounded-lg border border-slate-800 bg-slate-900/60">
+              {TEAMS.map((t) => (
+                <button key={t.key} onClick={() => addPlayer(t.key)} className={`${iconBtn} ${iconBtnOff}`}>
+                  <Circle size={16} fill={t.color} stroke={t.color} /> {t.label}
+                </button>
+              ))}
+              <button onClick={() => addPlayer("comodin")} className={`${iconBtn} ${iconBtnOff}`}>
+                <Circle size={16} fill={COMODIN_COLOR} stroke="#94a3b8" /> Comodín
+              </button>
+              <button onClick={addGoalkeeper} className={`${iconBtn} ${iconBtnOff}`} title="No cuenta como jugador en el cálculo de EII">
+                <Circle size={16} fill="#0f172a" stroke="#f8fafc" /> Portero
+              </button>
+            </div>
+          )}
+          {openPanel === "material" && (
+            <div className="shrink-0 flex flex-wrap items-center gap-1.5 p-2 rounded-lg border border-slate-800 bg-slate-900/60">
+              <button onClick={addBall} className={`${iconBtn} ${iconBtnOff}`}>
+                <Disc size={16} /> Balón
+              </button>
+              <button onClick={() => addMaterial("cone")} className={`${iconBtn} ${iconBtnOff}`}>
+                <span style={{ color: materialColor, fontSize: 16, lineHeight: "16px" }}>▲</span> Cono
+              </button>
+              <button onClick={() => addMaterial("pole")} className={`${iconBtn} ${iconBtnOff}`}>
+                <span style={{ color: materialColor, fontSize: 16, lineHeight: "16px" }}>┃</span> Pica
+              </button>
+              <div
+                className="flex items-center gap-1.5 flex-wrap"
+                title={activeObj?.kind === "material" ? "Color del cono/pica seleccionado" : "Color para el próximo cono/pica"}
+              >
                 {COLOR_PALETTE.map((c) => (
                   <button
                     key={c}
-                    onClick={() => setDrawColor(c)}
+                    onClick={() => pickMaterialColor(c)}
                     title={c}
-                    className="w-4 h-4 rounded-full mx-auto"
-                    style={{ background: c, outline: drawColor === c ? "2px solid #34d399" : "1px solid #475569", outlineOffset: 2 }}
+                    className="w-5 h-5 rounded-full shrink-0"
+                    style={{ background: c, outline: materialColor === c ? "2px solid #34d399" : "1px solid #475569", outlineOffset: 1 }}
                   />
                 ))}
               </div>
-            )}
-          </div>
+              <div className="w-px h-8 bg-slate-800 mx-0.5" />
+              <button onClick={addMiniGoal} className={`${iconBtn} ${iconBtnOff}`}>
+                <RectangleHorizontal size={14} /> Mini portería
+              </button>
+              <button onClick={() => addMaterial("biggoal")} className={`${iconBtn} ${iconBtnOff}`}>
+                <RectangleHorizontal size={20} /> Portería grande
+              </button>
+            </div>
+          )}
           <div className="flex-1 min-w-0 min-h-0 rounded-lg border border-slate-800 bg-black/30 overflow-hidden">
             <svg
               ref={svgRef}
@@ -2098,66 +2196,6 @@ export default function EIIEditor() {
           )}
         </aside>
       </div>
-      <footer className="shrink-0 border-t border-slate-800 bg-slate-950 px-2 py-1.5 flex flex-wrap items-center gap-1.5">
-        <button onClick={() => setDrawing((d) => !d)} className={`${iconBtn} ${drawing ? iconBtnOn : iconBtnOff}`}>
-          <Square size={16} /> Manual
-        </button>
-        <button onClick={addFullFieldZone} className={`${iconBtn} ${iconBtnOff}`}>
-          <Rows2 size={16} /> Campo completo
-        </button>
-        <button onClick={addHalfFieldZone} className={`${iconBtn} ${iconBtnOff}`}>
-          <Columns2 size={16} /> 1/2 campo
-        </button>
-        <button onClick={duplicateZone} disabled={!selectedZone} className={`${iconBtn} ${iconBtnOff} disabled:opacity-30`}>
-          <Copy size={16} /> Duplicar
-        </button>
-        <div className="w-px h-8 bg-slate-800 mx-0.5" />
-        {TEAMS.map((t) => (
-          <button key={t.key} onClick={() => addPlayer(t.key)} className={`${iconBtn} ${iconBtnOff}`}>
-            <Circle size={16} fill={t.color} stroke={t.color} /> {t.label}
-          </button>
-        ))}
-        <button onClick={() => addPlayer("comodin")} className={`${iconBtn} ${iconBtnOff}`}>
-          <Circle size={16} fill={COMODIN_COLOR} stroke="#94a3b8" /> Comodín
-        </button>
-        <button onClick={addGoalkeeper} className={`${iconBtn} ${iconBtnOff}`} title="No cuenta como jugador en el cálculo de EII">
-          <Circle size={16} fill="#0f172a" stroke="#f8fafc" /> Portero
-        </button>
-        <div className="w-px h-8 bg-slate-800 mx-0.5" />
-        <button onClick={addBall} className={`${iconBtn} ${iconBtnOff}`}>
-          <Disc size={16} /> Balón
-        </button>
-        <button onClick={() => addMaterial("cone")} className={`${iconBtn} ${iconBtnOff}`}>
-          <span style={{ color: materialColor, fontSize: 16, lineHeight: "16px" }}>▲</span> Cono
-        </button>
-        <button onClick={() => addMaterial("pole")} className={`${iconBtn} ${iconBtnOff}`}>
-          <span style={{ color: materialColor, fontSize: 16, lineHeight: "16px" }}>┃</span> Pica
-        </button>
-        <div
-          className="flex items-center gap-1 px-1"
-          title={activeObj?.kind === "material" ? "Color del cono/pica seleccionado" : "Color para el próximo cono/pica"}
-        >
-          {COLOR_PALETTE.map((c) => (
-            <button
-              key={c}
-              onClick={() => pickMaterialColor(c)}
-              title={c}
-              className="w-4 h-4 rounded-full shrink-0"
-              style={{ background: c, outline: materialColor === c ? "2px solid #34d399" : "1px solid #475569", outlineOffset: 1 }}
-            />
-          ))}
-        </div>
-        <div className="w-px h-8 bg-slate-800 mx-0.5" />
-        <button onClick={addMiniGoal} className={`${iconBtn} ${iconBtnOff}`}>
-          <RectangleHorizontal size={14} /> Mini portería
-        </button>
-        <button onClick={() => addMaterial("biggoal")} className={`${iconBtn} ${iconBtnOff}`}>
-          <RectangleHorizontal size={20} /> Portería grande
-        </button>
-        <button onClick={reset} className={`${iconBtn} ${iconBtnOff} ml-auto`}>
-          <RotateCcw size={16} /> Reiniciar
-        </button>
-      </footer>
       {showLibrary && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => setShowLibrary(false)}>
           <div className="bg-slate-900 rounded-lg border border-slate-700 w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
