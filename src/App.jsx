@@ -15,6 +15,34 @@ async function apiPost(action, payload) {
   if (!res.ok) throw new Error(`API error ${res.status}`);
   return res.json();
 }
+// El backend (Google Apps Script) falla a veces de forma transitoria (arranque en frío,
+// límite de peticiones, red). Reintentamos unas cuantas veces antes de rendirnos, porque
+// tratar un fallo puntual como "no hay datos" es lo que causaba que se mostrara la
+// biblioteca vacía o la pantalla de "crear primer usuario" sin serlo de verdad.
+async function apiGetWithRetry(action, tries = 3) {
+  let lastErr;
+  for (let i = 0; i < tries; i++) {
+    try {
+      return await apiGet(action);
+    } catch (err) {
+      lastErr = err;
+      if (i < tries - 1) await new Promise((r) => setTimeout(r, 800 * (i + 1)));
+    }
+  }
+  throw lastErr;
+}
+// Trae la lista más reciente del servidor justo antes de escribir, para fusionar el cambio
+// sobre el estado real en vez de sobre la copia local (posiblemente desactualizada si otra
+// persona guardó algo mientras tanto). Devuelve null si no se pudo confirmar el estado actual;
+// en ese caso NUNCA se debe escribir, porque se arriesga a borrar cambios ajenos.
+async function fetchFreshListOrNull(action) {
+  try {
+    const data = await apiGetWithRetry(action, 2);
+    return Array.isArray(data) ? data : null;
+  } catch (err) {
+    return null;
+  }
+}
 const PITCH_W_M = 105;
 const PITCH_H_M = 68;
 const SCALE = 10;
@@ -168,7 +196,8 @@ export default function EIIEditor() {
   const svgRef = useRef(null);
   const dragRef = useRef(null);
   const [zones, setZones] = useState([]);
-  const [users, setUsers] = useState(null); 
+  const [users, setUsers] = useState(null);
+  const [usersLoadError, setUsersLoadError] = useState(false);
   const [authedUser, setAuthedUser] = useState(null);
   const [pinInput, setPinInput] = useState("");
   const [authError, setAuthError] = useState("");
@@ -233,6 +262,7 @@ export default function EIIEditor() {
   const [exportIncludeData, setExportIncludeData] = useState(false);
   const [library, setLibrary] = useState([]);
   const [libraryLoaded, setLibraryLoaded] = useState(false);
+  const [libraryLoadError, setLibraryLoadError] = useState(false);
   const [showLibrary, setShowLibrary] = useState(false);
   const [showSaveForm, setShowSaveForm] = useState(false);
   const [renamingTaskId, setRenamingTaskId] = useState(null);
@@ -332,32 +362,35 @@ export default function EIIEditor() {
     },
     [selectedZone, activeMarker]
   );
-  useEffect(() => {
+  const reloadLibrary = () => {
+    setLibraryLoadError(false);
     (async () => {
       try {
-        const tasks = await apiGet("getTasks");
+        const tasks = await apiGetWithRetry("getTasks", 3);
         setLibrary(Array.isArray(tasks) ? tasks : []);
-      } catch (err) {
-      } finally {
         setLibraryLoaded(true);
+      } catch (err) {
+        setLibraryLoadError(true);
       }
     })();
-  }, []);
-  useEffect(() => {
+  };
+  const reloadUsers = () => {
+    setUsersLoadError(false);
     (async () => {
       try {
-        const list = await apiGet("getUsers");
+        const list = await apiGetWithRetry("getUsers", 3);
         setUsers(Array.isArray(list) ? list : []);
       } catch (err) {
-        setUsers([]);
+        setUsersLoadError(true);
       }
       try {
         const rc = await apiGet("getRecoveryCode");
         if (rc && rc.code) setRecoveryCode(rc.code);
-      } catch (err) {
-      }
+      } catch (err) {}
     })();
-  }, []);
+  };
+  useEffect(() => { reloadLibrary(); }, []);
+  useEffect(() => { reloadUsers(); }, []);
   useEffect(() => {
     const onMove = (e) => {
       if (!dragRef.current) return;
@@ -718,15 +751,22 @@ export default function EIIEditor() {
   const persistLibrary = async (lib) => {
     try {
       const res = await apiPost("setTasks", { tasks: lib });
-      if (!res || res.error) setLibError("No se pudo guardar la biblioteca.");
+      if (!res || res.error) { setLibError("No se pudo guardar la biblioteca."); return false; }
+      return true;
     } catch (err) {
       setLibError("No se pudo guardar la biblioteca (sin conexión con el servidor).");
+      return false;
     }
   };
   const saveCurrentTask = async () => {
     setLibBusy(true);
     setLibError(null);
     try {
+      const fresh = await fetchFreshListOrNull("getTasks");
+      if (fresh === null) {
+        setLibError("No se pudo comprobar la biblioteca antes de guardar (sin conexión). No se ha guardado nada todavía: inténtalo de nuevo.");
+        return;
+      }
       const demands = [...new Set(zones.map((z) => computeStats(z, players, thresholds).quadrant).filter(Boolean))];
       const maxTeamPlayers = Math.max(0, ...zones.map((z) => computeStats(z, players, thresholds).teamCount || 0));
       const task = {
@@ -742,12 +782,14 @@ export default function EIIEditor() {
         },
         data: { zones, players, goalkeepers, balls, miniGoals, lines, markers, materials, texts },
       };
-      const newLib = [task, ...library];
-      setLibrary(newLib);
-      await persistLibrary(newLib);
-      setLoadedTaskId(task.id);
-      setShowSaveForm(false);
-      setSaveNameDraft("");
+      const newLib = [task, ...fresh];
+      const ok = await persistLibrary(newLib);
+      if (ok) {
+        setLibrary(newLib);
+        setLoadedTaskId(task.id);
+        setShowSaveForm(false);
+        setSaveNameDraft("");
+      }
     } finally {
       setLibBusy(false);
     }
@@ -758,9 +800,18 @@ export default function EIIEditor() {
     setLibBusy(true);
     setLibError(null);
     try {
+      const fresh = await fetchFreshListOrNull("getTasks");
+      if (fresh === null) {
+        setLibError("No se pudo comprobar la biblioteca antes de guardar (sin conexión). No se ha sobrescrito nada: inténtalo de nuevo.");
+        return;
+      }
+      if (!fresh.some((t) => t.id === loadedTaskId)) {
+        setLibError("Esta tarea ya no existe en la biblioteca (puede que otra persona la haya eliminado). Recarga la biblioteca antes de seguir.");
+        return;
+      }
       const demands = [...new Set(zones.map((z) => computeStats(z, players, thresholds).quadrant).filter(Boolean))];
       const maxTeamPlayers = Math.max(0, ...zones.map((z) => computeStats(z, players, thresholds).teamCount || 0));
-      const newLib = library.map((t) =>
+      const newLib = fresh.map((t) =>
         t.id === loadedTaskId
           ? {
               ...t,
@@ -776,9 +827,11 @@ export default function EIIEditor() {
             }
           : t
       );
-      setLibrary(newLib);
-      await persistLibrary(newLib);
-      setShowSaveForm(false);
+      const ok = await persistLibrary(newLib);
+      if (ok) {
+        setLibrary(newLib);
+        setShowSaveForm(false);
+      }
     } finally {
       setLibBusy(false);
     }
@@ -800,17 +853,31 @@ export default function EIIEditor() {
     setShowLibrary(false);
   };
   const deleteTask = async (id) => {
-    const newLib = library.filter((t) => t.id !== id);
-    setLibrary(newLib);
-    await persistLibrary(newLib);
-    if (loadedTaskId === id) setLoadedTaskId(null);
+    setLibError(null);
+    const fresh = await fetchFreshListOrNull("getTasks");
+    if (fresh === null) {
+      setLibError("No se pudo comprobar la biblioteca antes de borrar (sin conexión). No se ha borrado nada: inténtalo de nuevo.");
+      return;
+    }
+    const newLib = fresh.filter((t) => t.id !== id);
+    const ok = await persistLibrary(newLib);
+    if (ok) {
+      setLibrary(newLib);
+      if (loadedTaskId === id) setLoadedTaskId(null);
+    }
   };
   const renameTask = async (id, newName) => {
     const name = newName.trim();
     if (!name) return;
-    const newLib = library.map((t) => (t.id === id ? { ...t, name } : t));
-    setLibrary(newLib);
-    await persistLibrary(newLib);
+    setLibError(null);
+    const fresh = await fetchFreshListOrNull("getTasks");
+    if (fresh === null) {
+      setLibError("No se pudo comprobar la biblioteca antes de renombrar (sin conexión). No se ha renombrado nada: inténtalo de nuevo.");
+      return;
+    }
+    const newLib = fresh.map((t) => (t.id === id ? { ...t, name } : t));
+    const ok = await persistLibrary(newLib);
+    if (ok) setLibrary(newLib);
   };
   const filteredLibrary = library.filter((t) => {
     if (libFilter.demand !== "all" && !t.summary.demands.includes(libFilter.demand)) return false;
@@ -822,9 +889,11 @@ export default function EIIEditor() {
   const persistUsers = async (list) => {
     try {
       const res = await apiPost("setUsers", { users: list });
-      if (!res || res.error) setUserAdminError("No se pudo guardar la lista de usuarios.");
+      if (!res || res.error) { setUserAdminError("No se pudo guardar la lista de usuarios."); return false; }
+      return true;
     } catch (err) {
       setUserAdminError("No se pudo guardar la lista de usuarios (sin conexión con el servidor).");
+      return false;
     }
   };
   const generateRecoveryCode = () => {
@@ -847,11 +916,25 @@ export default function EIIEditor() {
       setAuthError("Nombre y PIN de 4 a 8 dígitos.");
       return;
     }
+    // Comprobación de seguridad justo antes de escribir: si en el servidor YA hay usuarios
+    // (por ejemplo, alguien los creó hace un momento, o esta pantalla se quedó desactualizada),
+    // jamás se sobrescribe la lista — así es como se producía el "me borra todo el acceso".
+    const fresh = await fetchFreshListOrNull("getUsers");
+    if (fresh === null) {
+      setAuthError("No se pudo comprobar con el servidor si ya existen usuarios. No se ha creado nada: revisa tu conexión e inténtalo de nuevo.");
+      return;
+    }
+    if (fresh.length > 0) {
+      setUsers(fresh);
+      setAuthError("Ya existen usuarios en esta pizarra. Recarga la página e inicia sesión con tu PIN (pídeselo al administrador si no lo tienes).");
+      return;
+    }
     const admin = { id: Date.now(), name: setupNameDraft.trim(), pin: setupPinDraft, isAdmin: true, createdAt: Date.now() };
     const list = [admin];
     const code = generateRecoveryCode();
+    const ok = await persistUsers(list);
+    if (!ok) { setAuthError("No se pudo guardar el nuevo usuario. Inténtalo de nuevo."); return; }
     setUsers(list);
-    await persistUsers(list);
     try { await apiPost("setRecoveryCode", { code }); } catch (err) {  }
     setRecoveryCode(code);
     setShowNewRecoveryCode({ code, pendingUser: admin });
@@ -873,21 +956,36 @@ export default function EIIEditor() {
       setUserAdminError("Ponle un nombre al usuario.");
       return;
     }
-    const pin = generateUniquePin(users);
-    const list = [...users, { id: Date.now(), name: newUserName.trim(), pin, isAdmin: false, createdAt: Date.now() }];
-    setUsers(list);
-    await persistUsers(list);
-    setNewUserName("");
-    setNewUserPinShown({ name: list[list.length - 1].name, pin });
+    const fresh = await fetchFreshListOrNull("getUsers");
+    if (fresh === null) {
+      setUserAdminError("No se pudo comprobar la lista de usuarios antes de guardar (sin conexión). No se ha creado nada: inténtalo de nuevo.");
+      return;
+    }
+    const pin = generateUniquePin(fresh);
+    const newUser = { id: Date.now(), name: newUserName.trim(), pin, isAdmin: false, createdAt: Date.now() };
+    const list = [...fresh, newUser];
+    const ok = await persistUsers(list);
+    if (ok) {
+      setUsers(list);
+      setNewUserName("");
+      setNewUserPinShown({ name: newUser.name, pin });
+    }
   };
   const resetPinAuto = async (id) => {
     setUserAdminError(null);
-    const pin = generateUniquePin(users.filter((u) => u.id !== id));
-    const list = users.map((u) => (u.id === id ? { ...u, pin } : u));
-    setUsers(list);
-    await persistUsers(list);
-    const u = list.find((x) => x.id === id);
-    setNewUserPinShown({ name: u.name, pin });
+    const fresh = await fetchFreshListOrNull("getUsers");
+    if (fresh === null) {
+      setUserAdminError("No se pudo comprobar la lista de usuarios antes de guardar (sin conexión). No se ha cambiado nada: inténtalo de nuevo.");
+      return;
+    }
+    const pin = generateUniquePin(fresh.filter((u) => u.id !== id));
+    const list = fresh.map((u) => (u.id === id ? { ...u, pin } : u));
+    const ok = await persistUsers(list);
+    if (ok) {
+      setUsers(list);
+      const u = list.find((x) => x.id === id);
+      setNewUserPinShown({ name: u.name, pin });
+    }
   };
   const changeOwnPin = async () => {
     setUserAdminError(null);
@@ -895,16 +993,23 @@ export default function EIIEditor() {
       setUserAdminError("PIN de 4 a 8 dígitos.");
       return;
     }
-    if (users.some((u) => u.pin === resetPinDraft && u.id !== authedUser.id)) {
+    const fresh = await fetchFreshListOrNull("getUsers");
+    if (fresh === null) {
+      setUserAdminError("No se pudo comprobar la lista de usuarios antes de guardar (sin conexión). No se ha cambiado nada: inténtalo de nuevo.");
+      return;
+    }
+    if (fresh.some((u) => u.pin === resetPinDraft && u.id !== authedUser.id)) {
       setUserAdminError("Ese PIN ya está en uso por otro usuario. Prueba con otro.");
       return;
     }
-    const list = users.map((u) => (u.id === authedUser.id ? { ...u, pin: resetPinDraft } : u));
-    setUsers(list);
-    await persistUsers(list);
-    setAuthedUser(list.find((u) => u.id === authedUser.id));
-    setResetPinFor(null);
-    setResetPinDraft("");
+    const list = fresh.map((u) => (u.id === authedUser.id ? { ...u, pin: resetPinDraft } : u));
+    const ok = await persistUsers(list);
+    if (ok) {
+      setUsers(list);
+      setAuthedUser(list.find((u) => u.id === authedUser.id));
+      setResetPinFor(null);
+      setResetPinDraft("");
+    }
   };
   const deleteUser = async (id) => {
     setUserAdminError(null);
@@ -912,9 +1017,14 @@ export default function EIIEditor() {
       setUserAdminError("No puedes eliminar tu propio usuario mientras tienes la sesión iniciada.");
       return;
     }
-    const list = users.filter((u) => u.id !== id);
-    setUsers(list);
-    await persistUsers(list);
+    const fresh = await fetchFreshListOrNull("getUsers");
+    if (fresh === null) {
+      setUserAdminError("No se pudo comprobar la lista de usuarios antes de borrar (sin conexión). No se ha borrado nada: inténtalo de nuevo.");
+      return;
+    }
+    const list = fresh.filter((u) => u.id !== id);
+    const ok = await persistUsers(list);
+    if (ok) setUsers(list);
   };
   const regenerateRecoveryCode = async () => {
     const code = generateRecoveryCode();
@@ -941,18 +1051,24 @@ export default function EIIEditor() {
       setAuthError("El PIN nuevo debe tener de 4 a 8 dígitos.");
       return;
     }
-    const admin = users.find((u) => u.isAdmin);
+    const fresh = await fetchFreshListOrNull("getUsers");
+    if (fresh === null) {
+      setAuthError("No se pudo comprobar la lista de usuarios antes de guardar (sin conexión). No se ha cambiado nada: inténtalo de nuevo.");
+      return;
+    }
+    const admin = fresh.find((u) => u.isAdmin);
     if (!admin) {
       setAuthError("No se encontró el usuario administrador.");
       return;
     }
-    if (users.some((u) => u.pin === recoveryNewPin && u.id !== admin.id)) {
+    if (fresh.some((u) => u.pin === recoveryNewPin && u.id !== admin.id)) {
       setAuthError("Ese PIN ya está en uso por otro usuario. Prueba con otro.");
       return;
     }
-    const list = users.map((u) => (u.id === admin.id ? { ...u, pin: recoveryNewPin } : u));
+    const list = fresh.map((u) => (u.id === admin.id ? { ...u, pin: recoveryNewPin } : u));
+    const ok = await persistUsers(list);
+    if (!ok) { setAuthError("No se pudo guardar el nuevo PIN. Inténtalo de nuevo."); return; }
     setUsers(list);
-    await persistUsers(list);
     setAuthedUser(list.find((u) => u.id === admin.id));
     setShowForgotPin(false);
     setRecoveryVerified(false);
@@ -1117,6 +1233,19 @@ export default function EIIEditor() {
   const iconBtnOn = "bg-emerald-600 border-emerald-500 text-white";
   const gateInputStyle = { background: "#122440", border: "1px solid transparent", color: "#F0F4FF" };
   if (users === null) {
+    if (usersLoadError) {
+      return (
+        <div className="h-screen w-full flex items-center justify-center p-4" style={{ background: "#060D1A" }}>
+          <div className="w-full max-w-sm rounded-xl p-6 text-center" style={{ background: "#0E1E35", border: "1px solid #1A3050" }}>
+            <p className="text-sm mb-4" style={{ color: "#F0F4FF" }}>No se pudo conectar con el servidor para comprobar los usuarios.</p>
+            <p className="text-xs mb-4" style={{ color: "#8BA4C0" }}>Por seguridad, nunca se muestra "crear primer usuario" cuando esto pasa: podría borrar el acceso de tus compañeros. Comprueba tu conexión y reintenta.</p>
+            <button onClick={reloadUsers} className="w-full py-2 rounded-md text-sm font-semibold" style={{ background: "#F5C518", color: "#060D1A" }}>
+              Reintentar
+            </button>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="h-screen w-full flex items-center justify-center text-sm" style={{ background: "#060D1A", color: "#8BA4C0" }}>
         Cargando…
@@ -2225,7 +2354,14 @@ export default function EIIEditor() {
               {libError && <span className="text-rose-400 text-[10px] ml-auto">{libError}</span>}
             </div>
             <div className="overflow-y-auto flex-1 p-3 space-y-2">
-              {!libraryLoaded && <p className="text-xs text-slate-500 text-center py-6">Cargando biblioteca…</p>}
+              {!libraryLoaded && !libraryLoadError && <p className="text-xs text-slate-500 text-center py-6">Cargando biblioteca…</p>}
+              {libraryLoadError && (
+                <div className="text-xs text-center py-6">
+                  <p className="text-rose-400 mb-2">No se pudo cargar la biblioteca desde el servidor.</p>
+                  <p className="text-slate-500 mb-3">No se muestra como vacía a propósito: guardar ahora podría borrar tareas que sí existen. Reintenta antes de guardar o borrar nada.</p>
+                  <button onClick={reloadLibrary} className="px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-medium">Reintentar</button>
+                </div>
+              )}
               {libraryLoaded && filteredLibrary.length === 0 && (
                 <p className="text-xs text-slate-500 text-center py-6">
                   {library.length === 0 ? "Todavía no has guardado ninguna tarea." : "Ninguna tarea coincide con estos filtros."}
