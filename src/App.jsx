@@ -1,225 +1,86 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+import { apiGet, apiPost } from "./lib/backend";
 import { Square, Copy, Circle, Disc, RectangleHorizontal, RotateCcw, Info, Settings2, Columns2, Rows2, MousePointer2, Minus, ArrowRight, Shapes, Download, Zap } from "lucide-react";
-const API_URL = "https://script.google.com/macros/s/AKfycbzjbXHe8QnQIQFUr79FKRGvPENinnVoSMhZPGqaYWEZdYve81RF0JpRs7-P3YKHvBQ/exec";
-async function apiGet(action) {
-  const res = await fetch(`${API_URL}?action=${action}`);
-  if (!res.ok) throw new Error(`API error ${res.status}`);
-  return res.json();
-}
-async function apiPost(action, payload) {
-  const res = await fetch(API_URL, {
-    method: "POST",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ action, ...payload }),
-  });
-  if (!res.ok) throw new Error(`API error ${res.status}`);
-  return res.json();
-}
-// El backend (Google Apps Script) falla a veces de forma transitoria (arranque en frío,
-// límite de peticiones, red). Reintentamos unas cuantas veces antes de rendirnos, porque
-// tratar un fallo puntual como "no hay datos" es lo que causaba que se mostrara la
-// biblioteca vacía o la pantalla de "crear primer usuario" sin serlo de verdad.
-async function apiGetWithRetry(action, tries = 3) {
-  let lastErr;
-  for (let i = 0; i < tries; i++) {
-    try {
-      return await apiGet(action);
-    } catch (err) {
-      lastErr = err;
-      if (i < tries - 1) await new Promise((r) => setTimeout(r, 800 * (i + 1)));
-    }
-  }
-  throw lastErr;
-}
-// Trae la lista más reciente del servidor justo antes de escribir, para fusionar el cambio
-// sobre el estado real en vez de sobre la copia local (posiblemente desactualizada si otra
-// persona guardó algo mientras tanto). Devuelve null si no se pudo confirmar el estado actual;
-// en ese caso NUNCA se debe escribir, porque se arriesga a borrar cambios ajenos.
-async function fetchFreshListOrNull(action) {
-  try {
-    const data = await apiGetWithRetry(action, 2);
-    return Array.isArray(data) ? data : null;
-  } catch (err) {
-    return null;
-  }
-}
-const PITCH_W_M = 105;
-const PITCH_H_M = 68;
-const SCALE = 10;
-const VB_W = PITCH_W_M * SCALE;
-const VB_H = PITCH_H_M * SCALE;
-const PLAYER_R = 11;
-const MIN_ZONE_PX = 3 * SCALE;
-const MARGIN_M = 8;
-const MARGIN = MARGIN_M * SCALE;
-const GRID = 1 * SCALE; // rejilla invisible de 1 m para alinear zonas
-const CENTER_SNAP = 7; // px de tolerancia para "imantar" objetos al centro de una zona
-const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
-const snapGrid = (v) => Math.round(v / GRID) * GRID;
-const lighten = (hex, amt) => {
-  const n = parseInt(hex.slice(1), 16);
-  const r = clamp((n >> 16) + amt, 0, 255);
-  const g = clamp(((n >> 8) & 0xff) + amt, 0, 255);
-  const b = clamp((n & 0xff) + amt, 0, 255);
-  return `rgb(${r},${g},${b})`;
-};
-const QUADRANT_COLOR = {
-  fuerza: "#64748b",
-  resistencia: "#e11d48",
-  velocidad: "#2563eb",
-  recuperatorio: "#10b981",
-};
-const QUADRANT_LABEL = {
-  fuerza: "Fuerza",
-  resistencia: "Resistencia",
-  velocidad: "Velocidad",
-  recuperatorio: "Recuperatorio",
-};
-const NEUTRAL_COLOR = "#38bdf8";
-const COLOR_PALETTE = ["#facc15", "#ef4444", "#3b82f6", "#22c55e", "#f97316", "#a855f7", "#f8fafc", "#0f172a"];
-const DOSAGE_BY_BAND = [
-  { formato: "1:1-2:2", series: 2, rep: 6, dur: "30\"-1'", descansoRep: "3'", descansoSerie: "4'" },
-  { formato: "3:3-4:4", series: 1, rep: 4, dur: "3'-4'", descansoRep: "2'", descansoSerie: "—" },
-  { formato: "5:5-7:7", series: 1, rep: 3, dur: "5'-7'", descansoRep: "2'", descansoSerie: "—" },
-  { formato: "8:8-10:10", series: 1, rep: 2, dur: "8'-10'", descansoRep: "2'", descansoSerie: "—" },
-];
-const TEAMS = [
-  { key: "yellow", label: "Amarillo", color: "#eab308" },
-  { key: "blue", label: "Azul", color: "#2563eb" },
-  { key: "red", label: "Rojo", color: "#dc2626" },
-];
-const COMODIN_COLOR = "#f8fafc";
-const TEAM_COLOR = { ...Object.fromEntries(TEAMS.map((t) => [t.key, t.color])), comodin: COMODIN_COLOR };
-const ROLE_RING = { poseedor: "#22c55e", defensor: "#ef4444" };
-function computeStats(zone, players, thresholds) {
-  if (!zone) return null;
-  const areaM2 = (zone.w / SCALE) * (zone.h / SCALE);
-  const inside = players.filter(
-    (p) => p.x >= zone.x && p.x <= zone.x + zone.w && p.y >= zone.y && p.y <= zone.y + zone.h
-  );
-  const insideByTeam = Object.fromEntries(
-    [...TEAMS.map((t) => t.key), "comodin"].map((k) => [k, inside.filter((p) => p.team === k).length])
-  );
-  const eii = inside.length > 0 ? areaM2 / inside.length : null;
-  const poseedores = inside.filter((p) => p.role === "poseedor").length;
-  const defensores = inside.filter((p) => p.role === "defensor").length;
-  const minSide = Math.min(zone.w / SCALE, zone.h / SCALE);
-  const teamCount = Math.max(0, ...Object.values(insideByTeam));
-  const playerBand = teamCount === 0 ? null : teamCount <= 2 ? 0 : teamCount <= 4 ? 1 : teamCount <= 7 ? 2 : 3;
-  const eiiBand = eii === null ? null : eii < 50 ? 0 : eii < 100 ? 1 : eii < 200 ? 2 : 3;
-  const outOfTable = teamCount > 10;
-  const pocos = playerBand !== null && playerBand <= 1;
-  const pequeno = eiiBand !== null && eiiBand <= 1;
-  const quadrant =
-    playerBand === null || eiiBand === null
-      ? null
-      : pocos && pequeno
-      ? "fuerza"
-      : pocos && !pequeno
-      ? "resistencia"
-      : !pocos && pequeno
-      ? "recuperatorio"
-      : "velocidad";
-  const velocidadDominante = quadrant === "velocidad";
-  const hsrDistOk = minSide >= thresholds.minDistHSR;
-  const hsrActive = velocidadDominante && hsrDistOk;
-  const sprintDistOk = minSide >= thresholds.minDistSprint;
-  const sprintActive = velocidadDominante && sprintDistOk;
-  const velmaxDistOk = minSide >= thresholds.minDistVelMax;
-  const velmaxActive = velocidadDominante && velmaxDistOk;
-  return {
-    areaM2, inside, insideByTeam, eii, minSide, teamCount, poseedores, defensores,
-    playerBand, eiiBand, quadrant, hsrActive, sprintActive, velmaxActive,
-    caveatForma: velocidadDominante && !hsrDistOk,
-    caveatSinInteraccion: inside.length === 1,
-    caveatFueraDeTabla: outOfTable,
-  };
-}
-function MarkerShape({ shape, x, y, w, h, color, rotation = 0, onPointerDown }) {
-  const cx = x + w / 2;
-  const cy = y + h / 2;
-  const common = {
-    fill: color, fillOpacity: 0.18, stroke: color, strokeWidth: 2.2, strokeDasharray: "3 5",
-    onPointerDown, style: { cursor: onPointerDown ? "move" : "default" },
-    transform: rotation ? `rotate(${rotation} ${cx} ${cy})` : undefined,
-  };
-  if (shape === "circle") return <ellipse cx={cx} cy={cy} rx={w / 2} ry={h / 2} {...common} />;
-  if (shape === "triangle") return <polygon points={`${cx},${y} ${x},${y + h} ${x + w},${y + h}`} {...common} />;
-  if (shape === "rhombus") return <polygon points={`${cx},${y} ${x + w},${cy} ${cx},${y + h} ${x},${cy}`} {...common} />;
-  return <rect x={x} y={y} width={w} height={h} {...common} />;
-}
-function curveControlPoint(x1, y1, x2, y2) {
-  const dx = x2 - x1, dy = y2 - y1;
-  const len = Math.hypot(dx, dy) || 1;
-  const offset = len * 0.28;
-  return { cx: (x1 + x2) / 2 - (dy / len) * offset, cy: (y1 + y2) / 2 + (dx / len) * offset };
-}
-// Genera una flecha en zigzag entre dos puntos: el tamaño (número de "dientes") se adapta
-// a la longitud total, igual que una línea o flecha recta, para que se pueda dibujar corta o larga.
-// El último tramo se endereza (vuelve al eje recto) antes de llegar a (x2,y2): así el tramo final
-// queda alineado con la dirección general y la punta de flecha (que se orienta según ese último
-// tramo) apunta bien, en vez de heredar el ángulo torcido del último diente del zigzag.
-function zigzagPathD(x1, y1, x2, y2, amplitude = 6, wavelength = 13) {
-  const dx = x2 - x1, dy = y2 - y1;
-  const len = Math.hypot(dx, dy) || 1;
-  const ux = dx / len, uy = dy / len;
-  const px = -uy, py = ux;
-  const tail = Math.min(wavelength * 0.9, len * 0.3);
-  const bodyLen = Math.max(len - tail, 0);
-  const segments = Math.max(2, Math.round(bodyLen / wavelength));
-  const step = bodyLen / segments;
-  let d = `M ${x1} ${y1}`;
-  for (let i = 1; i <= segments; i++) {
-    const t = i * step;
-    const side = i % 2 === 1 ? 1 : -1;
-    const amp = i === segments ? 0 : amplitude; // último vértice del cuerpo: de vuelta al eje
-    d += ` L ${x1 + ux * t + px * amp * side} ${y1 + uy * t + py * amp * side}`;
-  }
-  d += ` L ${x2} ${y2}`;
-  return d;
-}
-// Portería con postes redondeados (degradado metálico) y red de verdad (patrón de rombos),
-// en vez de un simple rectángulo plano. w/h son las medidas totales, centradas en (x, y).
-function GoalGraphic({ x, y, w, h, rotation = 0, opacity = 1 }) {
-  const postR = Math.max(Math.min(w, h) * 0.1, 1.6);
-  return (
-    <g transform={`translate(${x} ${y}) rotate(${rotation})`} opacity={opacity}>
-      <ellipse cx={0} cy={h / 2 + postR + 1.5} rx={w / 2} ry={postR * 0.9} fill="#000" opacity={0.22} />
-      <rect x={-w / 2} y={-h / 2} width={w} height={h} fill="url(#netPattern)" opacity={0.85} />
-      <rect x={-w / 2 - postR} y={-h / 2 - postR} width={postR * 2} height={h + postR * 2} rx={postR} fill="url(#postGrad)" stroke="#0f172a" strokeWidth={0.6} filter="url(#softShadow)" />
-      <rect x={w / 2 - postR} y={-h / 2 - postR} width={postR * 2} height={h + postR * 2} rx={postR} fill="url(#postGrad)" stroke="#0f172a" strokeWidth={0.6} filter="url(#softShadow)" />
-      <rect x={-w / 2 - postR} y={-h / 2 - postR} width={w + postR * 2} height={postR * 2} rx={postR} fill="url(#postGrad)" stroke="#0f172a" strokeWidth={0.6} filter="url(#softShadow)" />
-    </g>
-  );
-}
+import {
+  PITCH_W_M, PITCH_H_M, SCALE, VB_W, VB_H, PLAYER_R, MIN_ZONE_PX, MARGIN_M, MARGIN, GRID, CENTER_SNAP,
+  QUADRANT_COLOR, QUADRANT_LABEL, NEUTRAL_COLOR, COLOR_PALETTE, DOSAGE_BY_BAND, TEAMS, COMODIN_COLOR, TEAM_COLOR, ROLE_RING,
+} from "./calc/constants.js";
+import { clamp, snapGrid, lighten, curveControlPoint, zigzagPathD } from "./calc/geometry.js";
+import { computeStats } from "./calc/stats.js";
+import { apiGetWithRetry, fetchFreshListOrNull } from "./core/api.js";
+import useAuth from "./core/useAuth.js";
+import AuthGate from "./screens/AuthGate.jsx";
+import UserAdminModal from "./components/UserAdminModal.jsx";
+import MarkerShape from "./components/pitch/MarkerShape.jsx";
+import GoalGraphic from "./components/pitch/GoalGraphic.jsx";
 export default function EIIEditor() {
   const svgRef = useRef(null);
   const dragRef = useRef(null);
+  const auth = useAuth();
+  const {
+    users,
+    setUsers,
+    usersLoadError,
+    setUsersLoadError,
+    authedUser,
+    setAuthedUser,
+    pinInput,
+    setPinInput,
+    authError,
+    setAuthError,
+    setupNameDraft,
+    setSetupNameDraft,
+    setupPinDraft,
+    setSetupPinDraft,
+    showUserAdmin,
+    setShowUserAdmin,
+    newUserName,
+    setNewUserName,
+    resetPinFor,
+    setResetPinFor,
+    resetPinDraft,
+    setResetPinDraft,
+    userAdminError,
+    setUserAdminError,
+    showForgotPin,
+    setShowForgotPin,
+    recoveryCode,
+    setRecoveryCode,
+    recoveryCodeInput,
+    setRecoveryCodeInput,
+    showNewRecoveryCode,
+    setShowNewRecoveryCode,
+    newUserPinShown,
+    setNewUserPinShown,
+    recoveryVerified,
+    setRecoveryVerified,
+    recoveryNewPin,
+    setRecoveryNewPin,
+    visiblePinFor,
+    setVisiblePinFor,
+    showSetupPin,
+    setShowSetupPin,
+    showLoginPin,
+    setShowLoginPin,
+    showRecoveryNewPin,
+    setShowRecoveryNewPin,
+    showChangePin,
+    setShowChangePin,
+    reloadUsers,
+    persistUsers,
+    generateRecoveryCode,
+    generateUniquePin,
+    createFirstAdmin,
+    tryLogin,
+    addUser,
+    resetPinAuto,
+    changeOwnPin,
+    deleteUser,
+    regenerateRecoveryCode,
+    verifyRecoveryCode,
+    setNewAdminPinAfterRecovery,
+  } = auth;
   const [zones, setZones] = useState([]);
-  const [users, setUsers] = useState(null);
-  const [usersLoadError, setUsersLoadError] = useState(false);
-  const [authedUser, setAuthedUser] = useState(null);
-  const [pinInput, setPinInput] = useState("");
-  const [authError, setAuthError] = useState("");
-  const [setupNameDraft, setSetupNameDraft] = useState("");
-  const [setupPinDraft, setSetupPinDraft] = useState("");
-  const [showUserAdmin, setShowUserAdmin] = useState(false);
-  const [newUserName, setNewUserName] = useState("");
-  const [resetPinFor, setResetPinFor] = useState(null);
-  const [resetPinDraft, setResetPinDraft] = useState("");
-  const [userAdminError, setUserAdminError] = useState(null);
-  const [showForgotPin, setShowForgotPin] = useState(false);
-  const [recoveryCode, setRecoveryCode] = useState(null);
-  const [recoveryCodeInput, setRecoveryCodeInput] = useState("");
-  const [showNewRecoveryCode, setShowNewRecoveryCode] = useState(null); 
-  const [newUserPinShown, setNewUserPinShown] = useState(null); 
-  const [recoveryVerified, setRecoveryVerified] = useState(false); 
-  const [recoveryNewPin, setRecoveryNewPin] = useState("");
-  const [visiblePinFor, setVisiblePinFor] = useState(null);
-  const [showSetupPin, setShowSetupPin] = useState(false);
-  const [showLoginPin, setShowLoginPin] = useState(false);
-  const [showRecoveryNewPin, setShowRecoveryNewPin] = useState(false);
-  const [showChangePin, setShowChangePin] = useState(false);
   const [selectedZoneId, setSelectedZoneId] = useState(null);
   const [dimDraft, setDimDraft] = useState({ w: "", h: "" });
   const [nextZoneId, setNextZoneId] = useState(1);
@@ -374,23 +235,7 @@ export default function EIIEditor() {
       }
     })();
   };
-  const reloadUsers = () => {
-    setUsersLoadError(false);
-    (async () => {
-      try {
-        const list = await apiGetWithRetry("getUsers", 3);
-        setUsers(Array.isArray(list) ? list : []);
-      } catch (err) {
-        setUsersLoadError(true);
-      }
-      try {
-        const rc = await apiGet("getRecoveryCode");
-        if (rc && rc.code) setRecoveryCode(rc.code);
-      } catch (err) {}
-    })();
-  };
   useEffect(() => { reloadLibrary(); }, []);
-  useEffect(() => { reloadUsers(); }, []);
   useEffect(() => {
     const onMove = (e) => {
       if (!dragRef.current) return;
@@ -885,197 +730,6 @@ export default function EIIEditor() {
     if (libFilter.maxPlayers && t.summary.maxTeamPlayers > Number(libFilter.maxPlayers)) return false;
     return true;
   });
-  const PIN_RE = /^\d{4,8}$/;
-  const persistUsers = async (list) => {
-    try {
-      const res = await apiPost("setUsers", { users: list });
-      if (!res || res.error) { setUserAdminError("No se pudo guardar la lista de usuarios."); return false; }
-      return true;
-    } catch (err) {
-      setUserAdminError("No se pudo guardar la lista de usuarios (sin conexión con el servidor).");
-      return false;
-    }
-  };
-  const generateRecoveryCode = () => {
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; 
-    let code = "";
-    for (let i = 0; i < 8; i++) code += chars[Math.floor(Math.random() * chars.length)];
-    return code.slice(0, 4) + "-" + code.slice(4);
-  };
-  const generateUniquePin = (currentList) => {
-    let pin;
-    let tries = 0;
-    do {
-      pin = String(Math.floor(100000 + Math.random() * 900000)); 
-      tries++;
-    } while (currentList.some((u) => u.pin === pin) && tries < 50);
-    return pin;
-  };
-  const createFirstAdmin = async () => {
-    if (!setupNameDraft.trim() || !PIN_RE.test(setupPinDraft)) {
-      setAuthError("Nombre y PIN de 4 a 8 dígitos.");
-      return;
-    }
-    // Comprobación de seguridad justo antes de escribir: si en el servidor YA hay usuarios
-    // (por ejemplo, alguien los creó hace un momento, o esta pantalla se quedó desactualizada),
-    // jamás se sobrescribe la lista — así es como se producía el "me borra todo el acceso".
-    const fresh = await fetchFreshListOrNull("getUsers");
-    if (fresh === null) {
-      setAuthError("No se pudo comprobar con el servidor si ya existen usuarios. No se ha creado nada: revisa tu conexión e inténtalo de nuevo.");
-      return;
-    }
-    if (fresh.length > 0) {
-      setUsers(fresh);
-      setAuthError("Ya existen usuarios en esta pizarra. Recarga la página e inicia sesión con tu PIN (pídeselo al administrador si no lo tienes).");
-      return;
-    }
-    const admin = { id: Date.now(), name: setupNameDraft.trim(), pin: setupPinDraft, isAdmin: true, createdAt: Date.now() };
-    const list = [admin];
-    const code = generateRecoveryCode();
-    const ok = await persistUsers(list);
-    if (!ok) { setAuthError("No se pudo guardar el nuevo usuario. Inténtalo de nuevo."); return; }
-    setUsers(list);
-    try { await apiPost("setRecoveryCode", { code }); } catch (err) {  }
-    setRecoveryCode(code);
-    setShowNewRecoveryCode({ code, pendingUser: admin });
-    setAuthError("");
-  };
-  const tryLogin = () => {
-    const match = (users || []).find((u) => u.pin === pinInput);
-    if (match) {
-      setAuthedUser(match);
-      setPinInput("");
-      setAuthError("");
-    } else {
-      setAuthError("PIN incorrecto.");
-    }
-  };
-  const addUser = async () => {
-    setUserAdminError(null);
-    if (!newUserName.trim()) {
-      setUserAdminError("Ponle un nombre al usuario.");
-      return;
-    }
-    const fresh = await fetchFreshListOrNull("getUsers");
-    if (fresh === null) {
-      setUserAdminError("No se pudo comprobar la lista de usuarios antes de guardar (sin conexión). No se ha creado nada: inténtalo de nuevo.");
-      return;
-    }
-    const pin = generateUniquePin(fresh);
-    const newUser = { id: Date.now(), name: newUserName.trim(), pin, isAdmin: false, createdAt: Date.now() };
-    const list = [...fresh, newUser];
-    const ok = await persistUsers(list);
-    if (ok) {
-      setUsers(list);
-      setNewUserName("");
-      setNewUserPinShown({ name: newUser.name, pin });
-    }
-  };
-  const resetPinAuto = async (id) => {
-    setUserAdminError(null);
-    const fresh = await fetchFreshListOrNull("getUsers");
-    if (fresh === null) {
-      setUserAdminError("No se pudo comprobar la lista de usuarios antes de guardar (sin conexión). No se ha cambiado nada: inténtalo de nuevo.");
-      return;
-    }
-    const pin = generateUniquePin(fresh.filter((u) => u.id !== id));
-    const list = fresh.map((u) => (u.id === id ? { ...u, pin } : u));
-    const ok = await persistUsers(list);
-    if (ok) {
-      setUsers(list);
-      const u = list.find((x) => x.id === id);
-      setNewUserPinShown({ name: u.name, pin });
-    }
-  };
-  const changeOwnPin = async () => {
-    setUserAdminError(null);
-    if (!PIN_RE.test(resetPinDraft)) {
-      setUserAdminError("PIN de 4 a 8 dígitos.");
-      return;
-    }
-    const fresh = await fetchFreshListOrNull("getUsers");
-    if (fresh === null) {
-      setUserAdminError("No se pudo comprobar la lista de usuarios antes de guardar (sin conexión). No se ha cambiado nada: inténtalo de nuevo.");
-      return;
-    }
-    if (fresh.some((u) => u.pin === resetPinDraft && u.id !== authedUser.id)) {
-      setUserAdminError("Ese PIN ya está en uso por otro usuario. Prueba con otro.");
-      return;
-    }
-    const list = fresh.map((u) => (u.id === authedUser.id ? { ...u, pin: resetPinDraft } : u));
-    const ok = await persistUsers(list);
-    if (ok) {
-      setUsers(list);
-      setAuthedUser(list.find((u) => u.id === authedUser.id));
-      setResetPinFor(null);
-      setResetPinDraft("");
-    }
-  };
-  const deleteUser = async (id) => {
-    setUserAdminError(null);
-    if (authedUser && authedUser.id === id) {
-      setUserAdminError("No puedes eliminar tu propio usuario mientras tienes la sesión iniciada.");
-      return;
-    }
-    const fresh = await fetchFreshListOrNull("getUsers");
-    if (fresh === null) {
-      setUserAdminError("No se pudo comprobar la lista de usuarios antes de borrar (sin conexión). No se ha borrado nada: inténtalo de nuevo.");
-      return;
-    }
-    const list = fresh.filter((u) => u.id !== id);
-    const ok = await persistUsers(list);
-    if (ok) setUsers(list);
-  };
-  const regenerateRecoveryCode = async () => {
-    const code = generateRecoveryCode();
-    try { await apiPost("setRecoveryCode", { code }); } catch (err) {  }
-    setRecoveryCode(code);
-    setShowNewRecoveryCode({ code, pendingUser: null });
-  };
-  const verifyRecoveryCode = () => {
-    setAuthError("");
-    if (!recoveryCode) {
-      setAuthError("No hay código de recuperación registrado en esta instalación: no se puede verificar.");
-      return;
-    }
-    if (recoveryCodeInput.trim().toUpperCase() !== recoveryCode.toUpperCase()) {
-      setAuthError("Código de recuperación incorrecto.");
-      return;
-    }
-    setRecoveryVerified(true);
-    setAuthError("");
-  };
-  const setNewAdminPinAfterRecovery = async () => {
-    setAuthError("");
-    if (!PIN_RE.test(recoveryNewPin)) {
-      setAuthError("El PIN nuevo debe tener de 4 a 8 dígitos.");
-      return;
-    }
-    const fresh = await fetchFreshListOrNull("getUsers");
-    if (fresh === null) {
-      setAuthError("No se pudo comprobar la lista de usuarios antes de guardar (sin conexión). No se ha cambiado nada: inténtalo de nuevo.");
-      return;
-    }
-    const admin = fresh.find((u) => u.isAdmin);
-    if (!admin) {
-      setAuthError("No se encontró el usuario administrador.");
-      return;
-    }
-    if (fresh.some((u) => u.pin === recoveryNewPin && u.id !== admin.id)) {
-      setAuthError("Ese PIN ya está en uso por otro usuario. Prueba con otro.");
-      return;
-    }
-    const list = fresh.map((u) => (u.id === admin.id ? { ...u, pin: recoveryNewPin } : u));
-    const ok = await persistUsers(list);
-    if (!ok) { setAuthError("No se pudo guardar el nuevo PIN. Inténtalo de nuevo."); return; }
-    setUsers(list);
-    setAuthedUser(list.find((u) => u.id === admin.id));
-    setShowForgotPin(false);
-    setRecoveryVerified(false);
-    setRecoveryCodeInput("");
-    setRecoveryNewPin("");
-    setAuthError("");
-  };
   const roundRect = (ctx, x, y, w, h, r) => {
     ctx.beginPath();
     ctx.moveTo(x + r, y);
@@ -1231,159 +885,7 @@ export default function EIIEditor() {
   const iconBtn = "flex flex-col items-center justify-center gap-0.5 px-2.5 py-1.5 rounded-lg text-[10px] font-medium border transition min-w-[56px]";
   const iconBtnOff = "bg-slate-900 border-slate-700 hover:border-slate-500 text-slate-300";
   const iconBtnOn = "bg-emerald-600 border-emerald-500 text-white";
-  const gateInputStyle = { background: "#122440", border: "1px solid transparent", color: "#F0F4FF" };
-  if (users === null) {
-    if (usersLoadError) {
-      return (
-        <div className="h-screen w-full flex items-center justify-center p-4" style={{ background: "#060D1A" }}>
-          <div className="w-full max-w-sm rounded-xl p-6 text-center" style={{ background: "#0E1E35", border: "1px solid #1A3050" }}>
-            <p className="text-sm mb-4" style={{ color: "#F0F4FF" }}>No se pudo conectar con el servidor para comprobar los usuarios.</p>
-            <p className="text-xs mb-4" style={{ color: "#8BA4C0" }}>Por seguridad, nunca se muestra "crear primer usuario" cuando esto pasa: podría borrar el acceso de tus compañeros. Comprueba tu conexión y reintenta.</p>
-            <button onClick={reloadUsers} className="w-full py-2 rounded-md text-sm font-semibold" style={{ background: "#F5C518", color: "#060D1A" }}>
-              Reintentar
-            </button>
-          </div>
-        </div>
-      );
-    }
-    return (
-      <div className="h-screen w-full flex items-center justify-center text-sm" style={{ background: "#060D1A", color: "#8BA4C0" }}>
-        Cargando…
-      </div>
-    );
-  }
-  if (showNewRecoveryCode) {
-    return (
-      <div className="h-screen w-full flex items-center justify-center p-4" style={{ background: "#060D1A" }}>
-        <div className="w-full max-w-sm rounded-xl p-6" style={{ background: "#0E1E35", border: "1px solid #F5C518" }}>
-          <h1 className="text-lg font-bold mb-2" style={{ color: "#F0F4FF" }}>Guarda este código</h1>
-          <p className="text-xs mb-4 leading-snug" style={{ color: "#8BA4C0" }}>
-            Es tu <b style={{ color: "#F0F4FF" }}>código de recuperación</b>. Solo se muestra esta vez. Si algún día olvidas tu PIN de administrador, lo necesitarás para poder restablecer el acceso — sin él, no hay forma de recuperarlo. Anótalo en un sitio seguro (no en esta pantalla, no se guarda para ti).
-          </p>
-          <div className="w-full mb-4 px-3 py-3 rounded-md text-center text-xl font-bold tracking-[4px]" style={{ background: "#122440", border: "1px solid #1A3050", color: "#F5C518" }}>
-            {showNewRecoveryCode.code}
-          </div>
-          <button
-            onClick={() => { if (showNewRecoveryCode.pendingUser) setAuthedUser(showNewRecoveryCode.pendingUser); setShowNewRecoveryCode(null); }}
-            className="w-full py-2 rounded-md text-sm font-semibold"
-            style={{ background: "#F5C518", color: "#060D1A" }}
-          >
-            Ya lo he guardado, continuar
-          </button>
-        </div>
-      </div>
-    );
-  }
-  if (!authedUser) {
-    return (
-      <div className="h-screen w-full flex items-center justify-center p-4" style={{ background: "#060D1A" }}>
-        <style>{`
-          .gate-input { transition: border-color .15s, box-shadow .15s; }
-          .gate-input:focus { border-color: #F5C518 !important; outline: none; box-shadow: 0 0 0 3px rgba(245,197,24,0.18); }
-        `}</style>
-        <div className="w-full max-w-sm rounded-xl p-6" style={{ background: "#0E1E35", border: "1px solid #1A3050" }}>
-          <h1 className="text-xl font-bold mb-1" style={{ color: "#F0F4FF" }}>Pizarra Técnica</h1>
-          <p className="text-xs mb-5" style={{ color: "#8BA4C0" }}>Diseñador de tareas</p>
-          {users.length === 0 ? (
-            <>
-              <p className="text-xs mb-3" style={{ color: "#8BA4C0" }}>Primer acceso: crea tu usuario administrador.</p>
-              <input
-                placeholder="Tu nombre" value={setupNameDraft}
-                onChange={(e) => setSetupNameDraft(e.target.value)}
-                className="w-full mb-2 px-3 py-2 gate-input rounded-md text-sm outline-none"
-                style={gateInputStyle}
-              />
-              <div className="relative mb-3">
-                <input
-                  placeholder="PIN (4-8 dígitos)" inputMode="numeric" type={showSetupPin ? "text" : "password"} value={setupPinDraft}
-                  onChange={(e) => setSetupPinDraft(e.target.value.replace(/\D/g, ""))}
-                  onKeyDown={(e) => { if (e.key === "Enter") createFirstAdmin(); }}
-                  className="w-full px-3 py-2 pr-9 gate-input rounded-md text-sm tracking-widest outline-none"
-                  style={gateInputStyle}
-                />
-                <button type="button" onClick={() => setShowSetupPin((v) => !v)} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs" style={{ color: "#8BA4C0" }}>
-                  {showSetupPin ? "🙈" : "👁"}
-                </button>
-              </div>
-              {authError && <p className="text-xs mb-2" style={{ color: "#EF4444" }}>{authError}</p>}
-              <button onClick={createFirstAdmin} className="w-full py-2 rounded-md text-sm font-semibold" style={{ background: "#F5C518", color: "#060D1A" }}>
-                Crear y entrar
-              </button>
-            </>
-          ) : (
-            <>
-              <div className="relative mb-3">
-                <input
-                  placeholder="PIN" inputMode="numeric" autoFocus type={showLoginPin ? "text" : "password"} value={pinInput}
-                  onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
-                  onKeyDown={(e) => { if (e.key === "Enter") tryLogin(); }}
-                  className="w-full px-3 py-2.5 pr-9 gate-input rounded-md text-lg text-center tracking-[8px] outline-none"
-                  style={gateInputStyle}
-                />
-                <button type="button" onClick={() => setShowLoginPin((v) => !v)} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs" style={{ color: "#8BA4C0" }}>
-                  {showLoginPin ? "🙈" : "👁"}
-                </button>
-              </div>
-              {authError && <p className="text-xs mb-2" style={{ color: "#EF4444" }}>{authError}</p>}
-              <button onClick={tryLogin} className="w-full py-2 rounded-md text-sm font-semibold" style={{ background: "#F5C518", color: "#060D1A" }}>
-                Entrar
-              </button>
-              <p className="text-[10px] mt-4" style={{ color: "#4A6680" }}>¿No tienes PIN? Pídeselo a quien te dio acceso a esta pizarra.</p>
-              {!showForgotPin ? (
-                <button onClick={() => setShowForgotPin(true)} className="text-[10px] mt-2 underline" style={{ color: "#8BA4C0" }}>
-                  ¿Eres el admin y olvidaste tu PIN?
-                </button>
-              ) : !recoveryVerified ? (
-                <div className="mt-3 p-3 rounded-md" style={{ background: "#122440", border: "1px solid #1A3050" }}>
-                  <p className="text-xs mb-2 leading-snug" style={{ color: "#F0F4FF" }}>
-                    Introduce el código de recuperación que se te mostró al crear el usuario administrador. Solo te dejará elegir un PIN nuevo para el admin — nadie más se ve afectado.
-                  </p>
-                  <input
-                    placeholder="XXXX-XXXX" value={recoveryCodeInput}
-                    onChange={(e) => setRecoveryCodeInput(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter") verifyRecoveryCode(); }}
-                    className="w-full mb-2 px-3 py-2 gate-input rounded-md text-sm tracking-widest uppercase outline-none"
-                    style={gateInputStyle}
-                  />
-                  {authError && <p className="text-xs mb-2" style={{ color: "#EF4444" }}>{authError}</p>}
-                  <div className="flex gap-2">
-                    <button onClick={verifyRecoveryCode} className="flex-1 py-1.5 rounded-md text-xs font-semibold" style={{ background: "#F5C518", color: "#060D1A" }}>
-                      Verificar código
-                    </button>
-                    <button onClick={() => { setShowForgotPin(false); setRecoveryCodeInput(""); setAuthError(""); }} className="flex-1 py-1.5 rounded-md text-xs" style={{ background: "#1A3050", color: "#8BA4C0" }}>
-                      Cancelar
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="mt-3 p-3 rounded-md" style={{ background: "#122440", border: "1px solid #22C55E" }}>
-                  <p className="text-xs mb-2 leading-snug" style={{ color: "#F0F4FF" }}>
-                    Código correcto. Elige tu nuevo PIN de administrador.
-                  </p>
-                  <div className="relative mb-2">
-                    <input
-                      placeholder="Nuevo PIN (4-8 dígitos)" inputMode="numeric" autoFocus type={showRecoveryNewPin ? "text" : "password"} value={recoveryNewPin}
-                      onChange={(e) => setRecoveryNewPin(e.target.value.replace(/\D/g, ""))}
-                      onKeyDown={(e) => { if (e.key === "Enter") setNewAdminPinAfterRecovery(); }}
-                      className="w-full px-3 py-2 pr-9 gate-input rounded-md text-sm tracking-widest outline-none"
-                      style={gateInputStyle}
-                    />
-                    <button type="button" onClick={() => setShowRecoveryNewPin((v) => !v)} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs" style={{ color: "#8BA4C0" }}>
-                      {showRecoveryNewPin ? "🙈" : "👁"}
-                    </button>
-                  </div>
-                  {authError && <p className="text-xs mb-2" style={{ color: "#EF4444" }}>{authError}</p>}
-                  <button onClick={setNewAdminPinAfterRecovery} className="w-full py-1.5 rounded-md text-xs font-semibold" style={{ background: "#22C55E", color: "#060D1A" }}>
-                    Guardar PIN y entrar
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      </div>
-    );
-  }
+  if (users === null || showNewRecoveryCode || !authedUser) return <AuthGate {...auth} />;
   return (
     <div className="h-screen w-full bg-slate-950 text-slate-100 font-sans flex flex-col overflow-hidden">
       <style>{`
@@ -1969,7 +1471,7 @@ export default function EIIEditor() {
                   const mPillCx = m.x + 3 + mPillW / 2, mPillCy = m.y + 3 + mPillH / 2;
                   return (
                     <g key={m.id}>
-                      <MarkerShape shape={m.shape || "rect"} x={m.x} y={m.y} w={m.w} h={m.h} color={m.color || "#f97316"} rotation={m.rotation || 0} onPointerDown={startMoveMarker(m)} />
+                      <MarkerShape shape={m.shape || "rect"} x={m.x} y={m.y} w={m.w} h={m.h} color={m.color || "#f97316"} rotation={m.rotation || 0} onPointerDown={drawTool ? undefined : startMoveMarker(m)} />
                       {mStats && (
                         <g transform={halfMode ? `rotate(-90 ${mPillCx} ${mPillCy})` : undefined}>
                           <clipPath id={`mclip-${m.id}`}>
@@ -1981,7 +1483,7 @@ export default function EIIEditor() {
                           </text>
                         </g>
                       )}
-                      {isActive("marker", m.id) && (
+                      {isActive("marker", m.id) && !drawTool && (
                         <>
                           <text x={m.x + m.w - 20} y={m.y + 14} textAnchor="end" fill="#f1f5f9" fontSize="14" onPointerDown={(e) => { e.stopPropagation(); rotateMarker(m.id); }} style={{ cursor: "pointer" }}>⟳</text>
                           <text x={m.x + m.w - 4} y={m.y + 14} textAnchor="end" fill="#f1f5f9" fontSize="13" onPointerDown={(e) => { e.stopPropagation(); removeMarker(m.id); }} style={{ cursor: "pointer" }}>✕</text>
@@ -2014,9 +1516,9 @@ export default function EIIEditor() {
                           visible es demasiado fina para el dedo. pointerEvents="all" (en vez de "stroke") porque
                           "stroke" no se soporta bien en todos los navegadores/móviles con un trazo transparente. */}
                       {pathD ? (
-                        <path d={pathD} fill="none" stroke="#000" strokeOpacity={0} strokeWidth={22} strokeLinecap="round" strokeLinejoin="round" pointerEvents="all" onPointerDown={startMoveLine(l.id)} style={{ cursor: "move" }} />
+                        <path d={pathD} fill="none" stroke="#000" strokeOpacity={0} strokeWidth={22} strokeLinecap="round" strokeLinejoin="round" pointerEvents={drawTool ? "none" : "all"} onPointerDown={startMoveLine(l.id)} style={{ cursor: "move" }} />
                       ) : (
-                        <line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke="#000" strokeOpacity={0} strokeWidth={22} strokeLinecap="round" pointerEvents="all" onPointerDown={startMoveLine(l.id)} style={{ cursor: "move" }} />
+                        <line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke="#000" strokeOpacity={0} strokeWidth={22} strokeLinecap="round" pointerEvents={drawTool ? "none" : "all"} onPointerDown={startMoveLine(l.id)} style={{ cursor: "move" }} />
                       )}
                       {pathD ? (
                         <path
@@ -2031,7 +1533,7 @@ export default function EIIEditor() {
                           strokeDasharray={dash} markerEnd={markerEnd} pointerEvents="none"
                         />
                       )}
-                      {isActive("line", l.id) && (
+                      {isActive("line", l.id) && !drawTool && (
                         <>
                           {/* Tiradores en los extremos: arrastrar cualquiera de los dos amplía/recorta o reorienta la línea o flecha */}
                           <circle cx={l.x1} cy={l.y1} r={8} fill="#0f172a" fillOpacity={0.9} stroke={color} strokeWidth={1.4} onPointerDown={startResizeLineEnd(l.id, 1)} style={{ cursor: "crosshair" }} />
@@ -2405,89 +1907,7 @@ export default function EIIEditor() {
           </div>
         </div>
       )}
-      {showUserAdmin && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => setShowUserAdmin(false)}>
-          <div className="bg-slate-900 rounded-lg border border-slate-700 w-full max-w-md max-h-[85vh] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
-              <span className="text-sm font-semibold text-emerald-400">Usuarios y PIN</span>
-              <button onClick={() => setShowUserAdmin(false)} className="text-slate-400 hover:text-slate-200">✕</button>
-            </div>
-            <div className="px-4 py-3 border-b border-slate-800 space-y-2">
-              <div className="text-[10px] uppercase tracking-widest text-slate-500">Añadir usuario</div>
-              <p className="text-[10px] text-slate-500">El PIN lo genera la app — así nunca hay que fiarse de que no se repita ninguno.</p>
-              <div className="flex gap-2">
-                <input placeholder="Nombre" value={newUserName} onChange={(e) => setNewUserName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addUser(); }} className="flex-1 bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-sm text-slate-100" />
-                <button onClick={addUser} className="px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium shrink-0">Añadir</button>
-              </div>
-              {userAdminError && <p className="text-xs text-rose-400">{userAdminError}</p>}
-              {newUserPinShown && (
-                <div className="p-2 rounded-md flex items-center justify-between gap-2" style={{ background: "rgba(34,197,94,0.12)", border: "1px solid #22C55E" }}>
-                  <span className="text-xs text-slate-200">PIN de <b>{newUserPinShown.name}</b>: <span className="font-mono tracking-widest text-emerald-400">{newUserPinShown.pin}</span> — pásaselo tú.</span>
-                  <button onClick={() => setNewUserPinShown(null)} className="text-slate-400 hover:text-slate-200 shrink-0">✕</button>
-                </div>
-              )}
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[10px] text-slate-500 leading-snug flex-1">
-                  Acceso de nivel básico: el PIN se guarda en el almacenamiento de esta app, no es cifrado ni seguridad de grado profesional — pensado para controlar quién entra casualmente, no para proteger datos sensibles.
-                </p>
-                <button onClick={regenerateRecoveryCode} className="px-2 py-1.5 rounded-md bg-slate-700 hover:border-emerald-600 text-slate-200 text-[10px] shrink-0 whitespace-nowrap">
-                  Nuevo código recuperación
-                </button>
-              </div>
-            </div>
-            <div className="overflow-y-auto flex-1 p-3 space-y-2">
-              {users.map((u) => (
-                <div key={u.id} className="rounded-lg border border-slate-800 bg-slate-800/40 p-3">
-                  <div className="flex items-center gap-2">
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium text-slate-100 truncate flex items-center gap-1.5">
-                        {u.name}
-                        {u.isAdmin && <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-600 text-white font-semibold">ADMIN</span>}
-                        {u.id === authedUser.id && <span className="text-[9px] text-slate-500">(tú)</span>}
-                      </div>
-                      <div className="text-[10px] text-slate-500 flex items-center gap-2">
-                        <span>Desde {new Date(u.createdAt).toLocaleDateString("es-ES")}</span>
-                        <span>·</span>
-                        <button
-                          onClick={() => setVisiblePinFor(visiblePinFor === u.id ? null : u.id)}
-                          className="font-mono tracking-widest"
-                          style={{ color: visiblePinFor === u.id ? "#F5C518" : "#4A6680" }}
-                        >
-                          PIN: {visiblePinFor === u.id ? u.pin : "•".repeat(u.pin.length)}
-                        </button>
-                      </div>
-                    </div>
-                    {u.isAdmin ? (
-                      <button onClick={() => { setResetPinFor(resetPinFor === u.id ? null : u.id); setResetPinDraft(""); }} className="px-2 py-1.5 rounded-md bg-slate-700 hover:border-emerald-600 text-slate-200 text-xs shrink-0">Cambiar mi PIN</button>
-                    ) : (
-                      <button onClick={() => resetPinAuto(u.id)} className="px-2 py-1.5 rounded-md bg-slate-700 hover:border-emerald-600 text-slate-200 text-xs shrink-0">Nuevo PIN</button>
-                    )}
-                    {!u.isAdmin && (
-                      <button onClick={() => deleteUser(u.id)} className="px-2 py-1.5 rounded-md bg-slate-700 hover:bg-rose-700 text-slate-200 text-xs shrink-0">✕</button>
-                    )}
-                  </div>
-                  {resetPinFor === u.id && u.isAdmin && (
-                    <div className="flex gap-2 mt-2 pt-2 border-t border-slate-800">
-                      <div className="relative flex-1">
-                        <input
-                          placeholder="Nuevo PIN" inputMode="numeric" autoFocus type={showChangePin ? "text" : "password"} value={resetPinDraft}
-                          onChange={(e) => setResetPinDraft(e.target.value.replace(/\D/g, ""))}
-                          onKeyDown={(e) => { if (e.key === "Enter") changeOwnPin(); }}
-                          className="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 pr-8 text-sm text-slate-100"
-                        />
-                        <button type="button" onClick={() => setShowChangePin((v) => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 text-xs">
-                          {showChangePin ? "🙈" : "👁"}
-                        </button>
-                      </div>
-                      <button onClick={changeOwnPin} className="px-3 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium">Guardar PIN</button>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+      {showUserAdmin && <UserAdminModal {...auth} />}
     </div>
   );
 }
