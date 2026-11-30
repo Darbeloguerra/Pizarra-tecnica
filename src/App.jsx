@@ -142,6 +142,14 @@ export default function EIIEditor() {
     setTokenStyleRaw(v);
     try { localStorage.setItem("pizarra.ficha", v); } catch (err) {}
   };
+  const [theme, setThemeRaw] = useState(() => {
+    try { return localStorage.getItem("pizarra.tema") === "dark" ? "dark" : "light"; } catch (err) { return "light"; }
+  });
+  const toggleTheme = () => {
+    const next = theme === "light" ? "dark" : "light";
+    setThemeRaw(next);
+    try { localStorage.setItem("pizarra.tema", next); } catch (err) {}
+  };
   const [newPos, setNewPos] = useState("");
   const [newRole, setNewRole] = useState("poseedor");
   const [editingPlayerPosId, setEditingPlayerPosId] = useState(null);
@@ -996,7 +1004,7 @@ export default function EIIEditor() {
   const iconBtnOn = "bg-emerald-600 border-emerald-500 text-white";
   if (users === null || showNewRecoveryCode || !authedUser) return <AuthGate {...auth} />;
   return (
-    <div className="h-screen w-full bg-slate-950 text-slate-100 font-sans flex flex-col overflow-hidden">
+    <div className={`h-screen w-full bg-slate-950 text-slate-100 font-sans flex flex-col overflow-hidden ${theme === "light" ? "theme-light" : ""}`}>
       <style>{`
         .bg-slate-950 { background-color: #060D1A !important; }
         .bg-slate-900 { background-color: #0E1E35 !important; }
@@ -1048,6 +1056,9 @@ export default function EIIEditor() {
           </button>
           <button onClick={() => setShowSaveForm((v) => !v)} className={`px-2.5 py-1.5 rounded-md border text-xs font-medium ${showSaveForm ? "bg-slate-700 border-slate-500" : "bg-slate-900 border-slate-700 hover:border-emerald-600"}`}>
             Guardar
+          </button>
+          <button onClick={toggleTheme} title="Cambiar entre tema claro y oscuro" className="px-2.5 py-1.5 rounded-md border text-xs font-medium bg-slate-900 border-slate-700 hover:border-slate-500 text-slate-300">
+            {theme === "light" ? "🌙 Oscuro" : "☀ Claro"}
           </button>
           <button onClick={() => setShowLibrary(true)} className="px-2.5 py-1.5 rounded-md border text-xs font-medium bg-slate-900 border-slate-700 hover:border-emerald-600">
             Biblioteca {library.length > 0 && <span className="text-emerald-400">({library.length})</span>}
