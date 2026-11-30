@@ -518,12 +518,22 @@ export default function EIIEditor() {
     setNextId((n) => n + 1);
   };
   const removePlayer = (id) => setPlayers((ps) => ps.filter((p) => p.id !== id));
+  const [rolePrompt, setRolePrompt] = useState(null);
+  // Al tocar el aro se pregunta el alcance; el comodín siempre ataca y no se puede cambiar.
   const toggleRolePlayer = (id) => {
     const p = players.find((q) => q.id === id);
     if (!p || p.team === "comodin") return;
+    setRolePrompt({ id });
+  };
+  const applyRoleChange = (scope) => {
+    const p = rolePrompt ? players.find((q) => q.id === rolePrompt.id) : null;
+    setRolePrompt(null);
+    if (!p || !scope) return;
     const role = p.role === "poseedor" ? "defensor" : "poseedor";
-    setPlayers((ps) => ps.map((q) => (q.id === id ? { ...q, role } : q)));
-    anim.propagateRole(id, role);
+    const targets = players.filter((q) => q.team !== "comodin" && (scope === "team" ? q.team === p.team : q.id === p.id));
+    const ids = new Set(targets.map((q) => q.id));
+    setPlayers((ps) => ps.map((q) => (ids.has(q.id) ? { ...q, role } : q)));
+    targets.forEach((q) => anim.propagateRole(q.id, role));
   };
   const startEditPlayerPos = (p) => {
     setEditingPlayerPosId(p.id);
@@ -1054,6 +1064,22 @@ export default function EIIEditor() {
           <button onClick={() => setEditingPlayerPosId(null)} className="text-slate-400 hover:text-slate-200 ml-1">✕</button>
         </div>
       )}
+      {rolePrompt && (() => {
+        const p = players.find((q) => q.id === rolePrompt.id);
+        const teamLabel = p ? (TEAMS.find((t) => t.key === p.team)?.label || p.team) : "";
+        const next = p && p.role === "poseedor" ? "Defensa" : "Ataque";
+        return (
+          <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={() => setRolePrompt(null)}>
+            <div className="bg-slate-900 border border-slate-700 rounded-lg p-4 w-72 space-y-2" onClick={(e) => e.stopPropagation()}>
+              <p className="text-sm text-slate-200 font-medium">Cambiar a {next}</p>
+              <p className="text-[11px] text-slate-400">Se aplica desde este fotograma en adelante.</p>
+              <button onClick={() => applyRoleChange("one")} className="w-full px-3 py-2 rounded-md bg-emerald-600 text-white text-sm">Solo este jugador</button>
+              <button onClick={() => applyRoleChange("team")} className="w-full px-3 py-2 rounded-md bg-slate-700 text-slate-100 text-sm">Todo el equipo {teamLabel}</button>
+              <button onClick={() => applyRoleChange(null)} className="w-full px-3 py-2 rounded-md bg-slate-800 text-slate-300 text-sm">Cancelar</button>
+            </div>
+          </div>
+        );
+      })()}
       {activeMarker && (
         <div className="shrink-0 px-3 py-2 bg-slate-900/80 border-b border-slate-800 flex flex-wrap items-center gap-2 text-xs">
           <span className="text-slate-400">Marca — Ancho (m):</span>
@@ -1072,6 +1098,18 @@ export default function EIIEditor() {
             onKeyDown={(e) => { if (e.key === "Enter") { commitMarkerDim("h"); e.target.blur(); } }}
             className="w-16 bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-slate-100"
           />
+          <span className="text-slate-400 ml-1">Color:</span>
+          <div className="flex items-center gap-1">
+            {COLOR_PALETTE.map((c) => (
+              <button
+                key={c}
+                onClick={() => setMarkers((ms) => ms.map((m) => (m.id === activeMarker.id ? { ...m, color: c } : m)))}
+                title="Color de la marca"
+                className="w-5 h-5 rounded-full"
+                style={{ background: c, outline: (activeMarker.color || "#f97316") === c ? "2px solid #34d399" : "1px solid #475569", outlineOffset: 1 }}
+              />
+            ))}
+          </div>
           <label className="flex items-center gap-1.5 text-slate-400 select-none ml-2">
             <input type="checkbox" checked={!!activeMarker.countsData} onChange={toggleMarkerCountsData} />
             Contar datos (EII) de esta subzona
@@ -1324,6 +1362,11 @@ export default function EIIEditor() {
                 <button onClick={() => setNewRole("defensor")} className={`px-2 py-1 rounded-md border ${newRole === "defensor" ? "bg-rose-600 border-rose-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300"}`}>Defensa</button>
                 <span className="text-slate-500">· El comodín siempre ataca. Se aplica al pulsar un equipo.</span>
               </div>
+            </div>
+          )}
+          {drawTool && drawTool !== "text" && (
+            <div className="shrink-0 px-1 text-[11px] text-emerald-300/80">
+              {{ line: "Línea", arrow: "Flecha", zigzag: "Zigzag", marker: "Marca" }[drawTool] || "Dibujo"} · traza también dentro de zonas y subzonas
             </div>
           )}
           {anim.on && <AnimationBar anim={anim} />}
