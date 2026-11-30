@@ -11,6 +11,8 @@ import { apiGetWithRetry, fetchFreshListOrNull } from "./core/api.js";
 import useAuth from "./core/useAuth.js";
 import AuthGate from "./screens/AuthGate.jsx";
 import UserAdminModal from "./components/UserAdminModal.jsx";
+import useAnimation from "./core/useAnimation.js";
+import AnimationBar from "./components/AnimationBar.jsx";
 import PlayerToken from "./components/pitch/PlayerToken.jsx";
 import MarkerShape from "./components/pitch/MarkerShape.jsx";
 import GoalGraphic from "./components/pitch/GoalGraphic.jsx";
@@ -210,6 +212,22 @@ export default function EIIEditor() {
   // centro, o el punto medio de cada lado) — solo la seleccionada, no todas las zonas del campo
   // a la vez, para que no "salte" a una zona distinta sin querer.
   zonesRef.current = zones;
+  const sceneRef = useRef(null);
+  sceneRef.current = { zones, players, goalkeepers, balls, miniGoals, materials, lines, markers, texts };
+  const anim = useAnimation({
+    getScene: () => sceneRef.current,
+    applyScene: (s) => {
+      setZones(s.zones || []);
+      setPlayers(s.players || []);
+      setGoalkeepers(s.goalkeepers || []);
+      setBalls(s.balls || []);
+      setMiniGoals(s.miniGoals || []);
+      setMaterials(s.materials || []);
+      setLines(s.lines || []);
+      setMarkers(s.markers || []);
+      setTexts(s.texts || []);
+    },
+  });
   const selectedZone = zones.find((z) => z.id === selectedZoneId) || null;
   const activeMarker = activeObj?.kind === "marker" ? markers.find((m) => m.id === activeObj.id) || null : null;
   const snapToZoneCenter = useCallback(
@@ -500,8 +518,13 @@ export default function EIIEditor() {
     setNextId((n) => n + 1);
   };
   const removePlayer = (id) => setPlayers((ps) => ps.filter((p) => p.id !== id));
-  const toggleRolePlayer = (id) =>
-    setPlayers((ps) => ps.map((p) => (p.id === id && p.team !== "comodin" ? { ...p, role: p.role === "poseedor" ? "defensor" : "poseedor" } : p)));
+  const toggleRolePlayer = (id) => {
+    const p = players.find((q) => q.id === id);
+    if (!p || p.team === "comodin") return;
+    const role = p.role === "poseedor" ? "defensor" : "poseedor";
+    setPlayers((ps) => ps.map((q) => (q.id === id ? { ...q, role } : q)));
+    anim.propagateRole(id, role);
+  };
   const startEditPlayerPos = (p) => {
     setEditingPlayerPosId(p.id);
     setPlayerPosDraft(p.pos || "");
@@ -648,7 +671,7 @@ export default function EIIEditor() {
           maxTeamPlayers,
           playerTotal: players.length,
         },
-        data: { zones, players, goalkeepers, balls, miniGoals, lines, markers, materials, texts },
+        data: { zones, players, goalkeepers, balls, miniGoals, lines, markers, materials, texts, frames: anim.exportFrames() },
       };
       const newLib = [task, ...fresh];
       const ok = await persistLibrary(newLib);
@@ -691,7 +714,7 @@ export default function EIIEditor() {
                 maxTeamPlayers,
                 playerTotal: players.length,
               },
-              data: { zones, players, goalkeepers, balls, miniGoals, lines, markers, materials, texts },
+              data: { zones, players, goalkeepers, balls, miniGoals, lines, markers, materials, texts, frames: anim.exportFrames() },
             }
           : t
       );
@@ -715,6 +738,7 @@ export default function EIIEditor() {
     setMarkers(d.markers || []);
     setMaterials(d.materials || []);
     setTexts(d.texts || []);
+    anim.loadFrames(d.frames);
     setSelectedZoneId(null);
     setActiveObj(null);
     setLoadedTaskId(task.id);
@@ -814,6 +838,7 @@ export default function EIIEditor() {
     img.src = svgData;
   };
   const reset = () => {
+    anim.clearAll();
     setZones([]);
     setSelectedZoneId(null);
     setNextZoneId(1);
@@ -1142,6 +1167,9 @@ export default function EIIEditor() {
             <button onClick={() => togglePanel("material")} className={`${iconBtn} ${openPanel === "material" ? iconBtnOn : iconBtnOff}`}>
               <Disc size={16} /> Material
             </button>
+            <button onClick={() => anim.setOn(!anim.on)} className={`${iconBtn} ${anim.on ? iconBtnOn : iconBtnOff}`}>
+              ▶ Animación
+            </button>
             <button onClick={reset} className={`${iconBtn} ${iconBtnOff} ml-auto`}>
               <RotateCcw size={16} /> Reiniciar
             </button>
@@ -1298,6 +1326,7 @@ export default function EIIEditor() {
               </div>
             </div>
           )}
+          {anim.on && <AnimationBar anim={anim} />}
           {openPanel === "material" && (
             <div className="shrink-0 flex flex-wrap items-center gap-1.5 p-2 rounded-lg border border-slate-800 bg-slate-900/60">
               <button onClick={addBall} className={`${iconBtn} ${iconBtnOff}`}>
@@ -1338,7 +1367,7 @@ export default function EIIEditor() {
               viewBox={zoomVB ? `${zoomVB.x} ${zoomVB.y} ${zoomVB.w} ${zoomVB.h}` : halfMode ? `0 0 ${halfDispW} ${halfDispH}` : `${vbX} ${vbY} ${vbW} ${vbH}`}
               preserveAspectRatio="xMidYMid meet"
               className="w-full h-full block cursor-crosshair"
-              style={{ touchAction: "none" }}
+              style={{ touchAction: "none", pointerEvents: anim.playing ? "none" : undefined }}
               onPointerDown={startCreate}
             >
               <defs>
