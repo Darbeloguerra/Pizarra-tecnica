@@ -16,6 +16,7 @@ import GoalGraphic from "./components/pitch/GoalGraphic.jsx";
 export default function EIIEditor() {
   const svgRef = useRef(null);
   const dragRef = useRef(null);
+  const zonesRef = useRef([]);
   const auth = useAuth();
   const {
     users,
@@ -200,6 +201,7 @@ export default function EIIEditor() {
   // cualquier "guía" de la zona o subzona ACTIVA en ese momento (borde izq./der./arriba/abajo,
   // centro, o el punto medio de cada lado) — solo la seleccionada, no todas las zonas del campo
   // a la vez, para que no "salte" a una zona distinta sin querer.
+  zonesRef.current = zones;
   const selectedZone = zones.find((z) => z.id === selectedZoneId) || null;
   const activeMarker = activeObj?.kind === "marker" ? markers.find((m) => m.id === activeObj.id) || null : null;
   const snapToZoneCenter = useCallback(
@@ -331,6 +333,14 @@ export default function EIIEditor() {
             setSelectedZoneId(id);
             setNextZoneId((n) => n + 1);
             if (viewMode === "blank") setZoomedZoneId(id);
+          } else {
+            // Un toque sin arrastrar sobre una zona ya hecha: la selecciona y apaga Manual
+            // para que salgan las asas y la cruz roja de eliminar.
+            const hit = [...zonesRef.current].reverse().find((z) => d.startX >= z.x && d.startX <= z.x + z.w && d.startY >= z.y && d.startY <= z.y + z.h);
+            if (hit) {
+              setSelectedZoneId(hit.id);
+              setDrawing(false);
+            }
           }
           return null;
         });
