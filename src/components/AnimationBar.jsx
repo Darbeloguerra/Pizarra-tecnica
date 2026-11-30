@@ -11,7 +11,7 @@ function roleChanged(frames, i) {
   return (frames[i].players || []).some((p) => prev.has(p.id) && prev.get(p.id) !== p.role);
 }
 
-export default function AnimationBar({ anim }) {
+export default function AnimationBar({ anim, onExportGif }) {
   const { frames, cur, playing, speed, setSpeed, loop, setLoop, goTo, addFrame, removeFrame, play, stop } = anim;
   return (
     <div className="shrink-0 flex flex-wrap items-center gap-1.5 p-2 rounded-lg border border-slate-800 bg-slate-900/60">
@@ -34,6 +34,8 @@ export default function AnimationBar({ anim }) {
       {[0.5, 1, 2].map((s) => (
         <button key={s} onClick={() => setSpeed(s)} className={`${chip} ${speed === s ? on : off}`}>x{String(s).replace(".", ",")}</button>
       ))}
+      <button onClick={onExportGif} disabled={playing || frames.length < 2} className={`${chip} ${off} ${frames.length < 2 ? "opacity-40" : ""}`}
+        title="Descarga la animación como GIF (sirve para WhatsApp o correo)">Exportar GIF</button>
       <label className="flex items-center gap-1 text-xs text-slate-300 ml-1">
         <input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} /> Bucle
       </label>
