@@ -3,7 +3,7 @@ import { apiGet, apiPost } from "./lib/backend";
 import { Square, Copy, Circle, Disc, RectangleHorizontal, RotateCcw, Info, Settings2, Columns2, Rows2, MousePointer2, Minus, ArrowRight, Shapes, Download, Zap } from "lucide-react";
 import {
   PITCH_W_M, PITCH_H_M, SCALE, VB_W, VB_H, PLAYER_R, MIN_ZONE_PX, MARGIN_M, MARGIN, GRID, CENTER_SNAP,
-  QUADRANT_COLOR, QUADRANT_LABEL, NEUTRAL_COLOR, COLOR_PALETTE, DOSAGE_BY_BAND, TEAMS, COMODIN_COLOR, TEAM_COLOR, ROLE_RING,
+  QUADRANT_COLOR, QUADRANT_LABEL, NEUTRAL_COLOR, COLOR_PALETTE, DOSAGE_BY_BAND, TEAMS, LIGHT_TEAMS, POSITIONS, COMODIN_COLOR, TEAM_COLOR, ROLE_RING,
 } from "./calc/constants.js";
 import { clamp, snapGrid, lighten, curveControlPoint, zigzagPathD } from "./calc/geometry.js";
 import { computeStats } from "./calc/stats.js";
@@ -129,6 +129,8 @@ export default function EIIEditor() {
   const [renamingTaskId, setRenamingTaskId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [loadedTaskId, setLoadedTaskId] = useState(null);
+  const [newPos, setNewPos] = useState("");
+  const [newRole, setNewRole] = useState("poseedor");
   const [editingPlayerPosId, setEditingPlayerPosId] = useState(null);
   const [playerPosDraft, setPlayerPosDraft] = useState("");
   const [markerDimDraft, setMarkerDimDraft] = useState({ w: "", h: "" });
@@ -332,7 +334,6 @@ export default function EIIEditor() {
           }
           return null;
         });
-        setDrawing(false);
       }
       if (d && d.type === "drawLine") {
         setLineDraft((ld) => {
@@ -477,7 +478,7 @@ export default function EIIEditor() {
   const addPlayer = (team) => {
     const cx = zones.find((z) => z.id === selectedZoneId);
     const base = cx ? { x: cx.x + cx.w / 2, y: cx.y + cx.h / 2 } : { x: VB_W / 2, y: VB_H / 2 };
-    setPlayers((ps) => [...ps, { id: nextId, team, role: "poseedor", pos: "", x: base.x + ((ps.length * 17) % 80) - 40, y: base.y + ((ps.length * 11) % 60) - 30 }]);
+    setPlayers((ps) => [...ps, { id: nextId, team, role: team === "comodin" ? "poseedor" : newRole, pos: newPos, x: base.x + ((ps.length * 17) % 80) - 40, y: base.y + ((ps.length * 11) % 60) - 30 }]);
     setNextId((n) => n + 1);
   };
   const removePlayer = (id) => setPlayers((ps) => ps.filter((p) => p.id !== id));
@@ -486,6 +487,10 @@ export default function EIIEditor() {
   const startEditPlayerPos = (p) => {
     setEditingPlayerPosId(p.id);
     setPlayerPosDraft(p.pos || "");
+  };
+  const setPlayerPos = (pos) => {
+    setPlayers((ps) => ps.map((p) => (p.id === editingPlayerPosId ? { ...p, pos } : p)));
+    setEditingPlayerPosId(null);
   };
   const commitPlayerPos = () => {
     setPlayers((ps) => ps.map((p) => (p.id === editingPlayerPosId ? { ...p, pos: playerPosDraft.trim().slice(0, 4).toUpperCase() } : p)));
@@ -997,16 +1002,13 @@ export default function EIIEditor() {
         </div>
       )}
       {editingPlayerPosId !== null && (
-        <div className="shrink-0 px-3 py-2 bg-slate-900/80 border-b border-slate-800 flex items-center gap-2 text-xs">
-          <span className="text-slate-400">Posición (ej. LD, MC, DC):</span>
-          <input
-            type="text" autoFocus value={playerPosDraft} maxLength={4}
-            onChange={(e) => setPlayerPosDraft(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") commitPlayerPos(); }}
-            className="w-24 bg-slate-800 border border-slate-700 rounded px-2 py-1 text-slate-100 uppercase"
-          />
-          <button onClick={commitPlayerPos} className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-medium">Aceptar</button>
-          <button onClick={() => setEditingPlayerPosId(null)} className="text-slate-400 hover:text-slate-200">✕</button>
+        <div className="shrink-0 px-3 py-2 bg-slate-900/80 border-b border-slate-800 flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-slate-400">Posición:</span>
+          {POSITIONS.map((pp) => (
+            <button key={pp} onClick={() => setPlayerPos(pp)} className={`px-2.5 py-1 rounded-md border font-semibold ${players.find((q) => q.id === editingPlayerPosId)?.pos === pp ? "bg-emerald-600 border-emerald-500 text-white" : "bg-slate-800 border-slate-700 text-slate-200 hover:border-slate-500"}`}>{pp}</button>
+          ))}
+          <button onClick={() => setPlayerPos("")} className="px-2.5 py-1 rounded-md border bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-500">Sin posición</button>
+          <button onClick={() => setEditingPlayerPosId(null)} className="text-slate-400 hover:text-slate-200 ml-1">✕</button>
         </div>
       )}
       {activeMarker && (
@@ -1261,8 +1263,18 @@ export default function EIIEditor() {
                 <Circle size={16} fill={COMODIN_COLOR} stroke="#94a3b8" /> Comodín
               </button>
               <button onClick={addGoalkeeper} className={`${iconBtn} ${iconBtnOff}`} title="No cuenta como jugador en el cálculo de EII">
-                <Circle size={16} fill="#0f172a" stroke="#f8fafc" /> Portero
+                <Circle size={16} fill="#7c3aed" stroke="#f8fafc" /> Portero
               </button>
+              <div className="w-full flex flex-wrap items-center gap-1.5 pt-1.5 mt-0.5 border-t border-slate-800 text-[11px]">
+                <span className="text-slate-400">Posición:</span>
+                {POSITIONS.map((pp) => (
+                  <button key={pp} onClick={() => setNewPos((cur) => (cur === pp ? "" : pp))} className={`px-2 py-1 rounded-md border font-semibold ${newPos === pp ? "bg-emerald-600 border-emerald-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500"}`}>{pp}</button>
+                ))}
+                <span className="text-slate-400 ml-2">Rol:</span>
+                <button onClick={() => setNewRole("poseedor")} className={`px-2 py-1 rounded-md border ${newRole === "poseedor" ? "bg-emerald-600 border-emerald-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300"}`}>Ataque</button>
+                <button onClick={() => setNewRole("defensor")} className={`px-2 py-1 rounded-md border ${newRole === "defensor" ? "bg-rose-600 border-rose-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300"}`}>Defensa</button>
+                <span className="text-slate-500">· El comodín siempre ataca. Se aplica al pulsar un equipo.</span>
+              </div>
             </div>
           )}
           {openPanel === "material" && (
@@ -1336,8 +1348,8 @@ export default function EIIEditor() {
                   <stop offset="100%" stopColor="#c7d0dc" />
                 </radialGradient>
                 <radialGradient id="grad-keeper" cx="35%" cy="30%" r="75%">
-                  <stop offset="0%" stopColor="#334155" />
-                  <stop offset="100%" stopColor="#0b1220" />
+                  <stop offset="0%" stopColor="#a78bfa" />
+                  <stop offset="100%" stopColor="#5b21b6" />
                 </radialGradient>
                 <radialGradient id="grad-ball" cx="35%" cy="30%" r="75%">
                   <stop offset="0%" stopColor="#ffffff" />
@@ -1405,7 +1417,7 @@ export default function EIIEditor() {
                 )}
                 {zones.map((z) => {
                   const zStats = computeStats(z, players, thresholds);
-                  const color = zStats.quadrant ? QUADRANT_COLOR[zStats.quadrant] : NEUTRAL_COLOR;
+                  const color = zStats.quadrant ? QUADRANT_COLOR[zStats.quadrant] : "#94a3b8";
                   const isSel = z.id === selectedZoneId;
                   const labelText = `${(z.w / SCALE).toFixed(1)}×${(z.h / SCALE).toFixed(1)}m · EII ${zStats.eii !== null ? zStats.eii.toFixed(0) : "–"} · ${zStats.quadrant ? QUADRANT_LABEL[zStats.quadrant] : "sin jug."}`;
                   const pillH = Math.min(15, Math.max(z.h - 4, 8));
@@ -1421,7 +1433,7 @@ export default function EIIEditor() {
                         fill={color} fillOpacity={isSel ? 0.32 : 0.2}
                         stroke={color} strokeWidth={isSel ? 3 : 2}
                         strokeDasharray={isSel ? undefined : "5 4"}
-                        onPointerDown={drawTool ? undefined : startMoveZone(z)}
+                        onPointerDown={drawTool || drawing ? undefined : startMoveZone(z)}
                         style={{ cursor: drawTool ? "crosshair" : drawing ? "crosshair" : "move" }}
                       />
                       {isSel && !drawing && !drawTool && ["nw", "ne", "sw", "se"].map((c) => {
@@ -1440,8 +1452,16 @@ export default function EIIEditor() {
                           {labelText}
                         </text>
                       </g>
-                      {isSel && (
-                        <text x={z.x + z.w - 6} y={z.y + 13} textAnchor="end" fill="#94a3b8" fontSize="14" onPointerDown={(e) => { e.stopPropagation(); removeZone(z.id); }} style={{ cursor: "pointer" }}>✕</text>
+                      {isSel && !drawing && !drawTool && (
+                        <g
+                          transform={`translate(${z.x + z.w - Math.min(20, z.w / 2)} ${z.y + Math.min(20, z.h / 2)})`}
+                          onPointerDown={(e) => { e.stopPropagation(); removeZone(z.id); }}
+                          style={{ cursor: "pointer" }}
+                        >
+                          <title>Eliminar zona</title>
+                          <circle r={11} fill="#dc2626" stroke="#fff" strokeWidth={1.5} />
+                          <path d="M -4 -4 L 4 4 M 4 -4 L -4 4" stroke="#fff" strokeWidth={2.2} strokeLinecap="round" />
+                        </g>
                       )}
                     </g>
                   );
@@ -1639,7 +1659,7 @@ export default function EIIEditor() {
                       filter="url(#softShadow)"
                     />
                     {p.pos && (
-                      <text x={p.x} y={p.y + 3} textAnchor="middle" fontSize="8" fontWeight="700" fill={p.team === "yellow" || p.team === "comodin" ? "#111827" : "#f8fafc"} pointerEvents="none" transform={halfMode ? `rotate(-90 ${p.x} ${p.y})` : undefined}>
+                      <text x={p.x} y={p.y + 3} textAnchor="middle" fontSize="8" fontWeight="700" fill={LIGHT_TEAMS.includes(p.team) ? "#111827" : "#f8fafc"} pointerEvents="none" transform={halfMode ? `rotate(-90 ${p.x} ${p.y})` : undefined}>
                         {p.pos}
                       </text>
                     )}
@@ -1757,17 +1777,45 @@ export default function EIIEditor() {
                       <span className="text-right font-mono text-emerald-400 font-semibold">{dStats.eii !== null ? `${dStats.eii.toFixed(1)} m²/jug` : "—"}</span>
                       <span className="text-slate-400">Jug/equipo</span>
                       <span className="text-right font-mono">{dStats.teamCount || "—"}</span>
-                      <span className="text-slate-400">Dentro</span>
-                      <span className="text-right font-mono text-[10px]">
-                        {dStats.inside.length}: {TEAMS.map((t) => (
-                          <span key={t.key} style={{ color: t.color }}>●{dStats.insideByTeam[t.key]} </span>
-                        ))}
-                        <span style={{ color: COMODIN_COLOR }}>●{dStats.insideByTeam.comodin}</span>
-                      </span>
-                      <span className="text-slate-400">Rol</span>
-                      <span className="text-right font-mono text-[10px]">
-                        <span className="text-green-500">🟢{dStats.poseedores}</span> · <span className="text-red-500">🔴{dStats.defensores}</span>
-                      </span>
+                      <div className="col-span-2">
+                        {(() => {
+                          const rows = [...TEAMS.map((t) => ({ key: t.key, label: t.label })), { key: "comodin", label: "Comodín" }]
+                            .map((t) => {
+                              const ps = dStats.inside.filter((p) => p.team === t.key);
+                              return { ...t, n: ps.length, atk: ps.filter((p) => p.role === "poseedor").length, def: ps.filter((p) => p.role === "defensor").length };
+                            })
+                            .filter((r) => r.n > 0);
+                          if (rows.length === 0) return <span className="text-slate-500">Sin jugadores dentro</span>;
+                          return (
+                            <table className="w-full text-[11px]">
+                              <thead>
+                                <tr className="text-slate-500">
+                                  <th className="text-left font-normal pb-1">Equipo</th>
+                                  <th className="text-right font-normal pb-1">En zona</th>
+                                  <th className="text-right font-normal pb-1" style={{ color: ROLE_RING.poseedor }}>Ataque</th>
+                                  <th className="text-right font-normal pb-1" style={{ color: ROLE_RING.defensor }}>Defensa</th>
+                                </tr>
+                              </thead>
+                              <tbody className="font-mono">
+                                {rows.map((r) => (
+                                  <tr key={r.key}>
+                                    <td className="text-left font-sans"><span style={{ color: TEAM_COLOR[r.key] }}>●</span> {r.label}</td>
+                                    <td className="text-right">{r.n}</td>
+                                    <td className="text-right">{r.atk}</td>
+                                    <td className="text-right">{r.def}</td>
+                                  </tr>
+                                ))}
+                                <tr className="border-t border-slate-700 font-semibold text-slate-100">
+                                  <td className="text-left font-sans">Total</td>
+                                  <td className="text-right">{dStats.inside.length}</td>
+                                  <td className="text-right">{dStats.poseedores}</td>
+                                  <td className="text-right">{dStats.defensores}</td>
+                                </tr>
+                              </tbody>
+                            </table>
+                          );
+                        })()}
+                      </div>
                       <span className="text-slate-400">Porteros</span>
                       <span className="text-right font-mono text-[10px] text-slate-400">
                         {goalkeepers.filter((k) => dObj && k.x >= dObj.x && k.x <= dObj.x + dObj.w && k.y >= dObj.y && k.y <= dObj.y + dObj.h).length}
