@@ -11,7 +11,7 @@ export const MARGIN = MARGIN_M * SCALE;
 export const GRID = 0.5 * SCALE; // rejilla invisible de 0,5 m para alinear zonas
 export const CENTER_SNAP = 7; // px de tolerancia para "imantar" objetos al centro de una zona
 export const QUADRANT_COLOR = {
-  fuerza: "#64748b",
+  fuerza: "#7c3aed",
   resistencia: "#e11d48",
   velocidad: "#2563eb",
   recuperatorio: "#10b981",
@@ -34,7 +34,16 @@ export const TEAMS = [
   { key: "yellow", label: "Amarillo", color: "#eab308" },
   { key: "blue", label: "Azul", color: "#2563eb" },
   { key: "red", label: "Rojo", color: "#dc2626" },
+  { key: "green", label: "Verde", color: "#16a34a" },
+  { key: "orange", label: "Naranja", color: "#f97316" },
+  { key: "black", label: "Negro", color: "#1f2937" },
+  { key: "sky", label: "Celeste", color: "#38bdf8" },
 ];
+// Equipos de color claro: el texto de la ficha va oscuro para que se lea.
+export const LIGHT_TEAMS = ["yellow", "sky", "comodin"];
+// Posiciones de campo que se pueden asignar a una ficha. El portero (PT) no está aquí:
+// se añade con el botón Portero y no cuenta en el EII.
+export const POSITIONS = ["LD", "LI", "CT", "MC", "INT", "EXT", "DL"];
 export const COMODIN_COLOR = "#f8fafc";
 export const TEAM_COLOR = { ...Object.fromEntries(TEAMS.map((t) => [t.key, t.color])), comodin: COMODIN_COLOR };
 export const ROLE_RING = { poseedor: "#22c55e", defensor: "#ef4444" };
