@@ -11,6 +11,8 @@ import { apiGetWithRetry, fetchFreshListOrNull } from "./core/api.js";
 import useAuth from "./core/useAuth.js";
 import AuthGate from "./screens/AuthGate.jsx";
 import UserAdminModal from "./components/UserAdminModal.jsx";
+import { encodeGif } from "./calc/gif.js";
+import { sceneAt, SEGMENT_MS } from "./calc/animation.js";
 import useAnimation from "./core/useAnimation.js";
 import AnimationBar from "./components/AnimationBar.jsx";
 import PlayerToken from "./components/pitch/PlayerToken.jsx";
@@ -214,20 +216,69 @@ export default function EIIEditor() {
   zonesRef.current = zones;
   const sceneRef = useRef(null);
   sceneRef.current = { zones, players, goalkeepers, balls, miniGoals, materials, lines, markers, texts };
-  const anim = useAnimation({
-    getScene: () => sceneRef.current,
-    applyScene: (s) => {
-      setZones(s.zones || []);
-      setPlayers(s.players || []);
-      setGoalkeepers(s.goalkeepers || []);
-      setBalls(s.balls || []);
-      setMiniGoals(s.miniGoals || []);
-      setMaterials(s.materials || []);
-      setLines(s.lines || []);
-      setMarkers(s.markers || []);
-      setTexts(s.texts || []);
-    },
-  });
+  const applyScene = (s) => {
+    setZones(s.zones || []);
+    setPlayers(s.players || []);
+    setGoalkeepers(s.goalkeepers || []);
+    setBalls(s.balls || []);
+    setMiniGoals(s.miniGoals || []);
+    setMaterials(s.materials || []);
+    setLines(s.lines || []);
+    setMarkers(s.markers || []);
+    setTexts(s.texts || []);
+  };
+  const anim = useAnimation({ getScene: () => sceneRef.current, applyScene });
+  const [gifExport, setGifExport] = useState(null); // { progress } | { url, size } | { error }
+  // Exporta la animación como GIF: recorre la reproducción, fotografía el campo (SVG) cada 100 ms y codifica.
+  const exportGif = async () => {
+    const svgEl = svgRef.current;
+    const frames = anim.exportFrames();
+    if (!svgEl || frames.length < 2) return;
+    setGifExport({ progress: 0 });
+    setSelectedZoneId(null);
+    setActiveObj(null);
+    try {
+      const vb = svgEl.viewBox.baseVal;
+      const w = Math.round((vb.width * 0.5) / 2) * 2, h = Math.round((vb.height * 0.5) / 2) * 2;
+      const canvas = document.createElement("canvas");
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const nextPaint = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const capture = () => new Promise((resolve, reject) => {
+        const clone = svgEl.cloneNode(true);
+        clone.setAttribute("width", w);
+        clone.setAttribute("height", h);
+        clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+        const img = new Image();
+        img.onload = () => { ctx.fillStyle = "#0b1220"; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h); resolve(ctx.getImageData(0, 0, w, h).data); };
+        img.onerror = reject;
+        img.src = "data:image/svg+xml;charset=utf-8;base64," + btoa(unescape(encodeURIComponent(new XMLSerializer().serializeToString(clone))));
+      });
+      const total = SEGMENT_MS * (frames.length - 1);
+      const times = [];
+      for (let t = 0; t < total; t += 100) times.push(t);
+      times.push(total);
+      const out = [];
+      for (let i = 0; i < times.length; i++) {
+        const { scene } = sceneAt(frames, times[i], 1);
+        applyScene(scene);
+        await nextPaint();
+        const data = await capture();
+        out.push({ rgba: data, delayCs: i === 0 ? 40 : i === times.length - 1 ? 100 : 10 });
+        setGifExport({ progress: (i + 1) / times.length });
+      }
+      applyScene(frames[anim.cur] || frames[0]);
+      const bytes = encodeGif(out, w, h);
+      const blob = new Blob([bytes], { type: "image/gif" });
+      setGifExport({ url: URL.createObjectURL(blob), size: bytes.length });
+    } catch (err) {
+      applyScene(frames[anim.cur] || frames[0]);
+      setGifExport({ error: true });
+    }
+  };
+  const closeGif = () => {
+    setGifExport((g) => { if (g && g.url) URL.revokeObjectURL(g.url); return null; });
+  };
   const selectedZone = zones.find((z) => z.id === selectedZoneId) || null;
   const activeMarker = activeObj?.kind === "marker" ? markers.find((m) => m.id === activeObj.id) || null : null;
   const snapToZoneCenter = useCallback(
@@ -1064,6 +1115,29 @@ export default function EIIEditor() {
           <button onClick={() => setEditingPlayerPosId(null)} className="text-slate-400 hover:text-slate-200 ml-1">✕</button>
         </div>
       )}
+      {gifExport && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => { if (!("progress" in gifExport)) closeGif(); }}>
+          <div className="bg-slate-900 rounded-lg border border-slate-700 max-w-full max-h-full flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-3 py-2 border-b border-slate-800">
+              <span className="text-sm font-medium text-slate-200">
+                {"progress" in gifExport ? `Generando GIF… ${Math.round(gifExport.progress * 100)}%` : gifExport.error ? "No se pudo generar el GIF" : `Animación GIF · ${(gifExport.size / 1048576).toFixed(1)} MB`}
+              </span>
+              {!("progress" in gifExport) && <button onClick={closeGif} className="text-slate-400 hover:text-slate-200">✕</button>}
+            </div>
+            <div className="p-3 overflow-auto flex flex-col items-center gap-3 min-h-[120px] justify-center">
+              {"progress" in gifExport && <div className="w-64 h-2 bg-slate-800 rounded"><div className="h-2 bg-emerald-500 rounded" style={{ width: `${Math.round(gifExport.progress * 100)}%` }} /></div>}
+              {gifExport.url && (
+                <>
+                  <img src={gifExport.url} alt="Animación" className="max-w-full max-h-[60vh]" />
+                  <a href={gifExport.url} download="animacion.gif" className="px-3 py-2 rounded-md bg-emerald-600 text-white text-sm">Descargar GIF</a>
+                  <span className="text-[11px] text-slate-400">También puedes mantener pulsada la imagen para guardarla o compartirla.</span>
+                </>
+              )}
+              {gifExport.error && <span className="text-sm text-slate-300">Inténtalo de nuevo. Si falla otra vez, prueba con menos fotogramas.</span>}
+            </div>
+          </div>
+        </div>
+      )}
       {rolePrompt && (() => {
         const p = players.find((q) => q.id === rolePrompt.id);
         const teamLabel = p ? (TEAMS.find((t) => t.key === p.team)?.label || p.team) : "";
@@ -1369,7 +1443,7 @@ export default function EIIEditor() {
               {{ line: "Línea", arrow: "Flecha", zigzag: "Zigzag", marker: "Marca" }[drawTool] || "Dibujo"} · traza también dentro de zonas y subzonas
             </div>
           )}
-          {anim.on && <AnimationBar anim={anim} />}
+          {anim.on && <AnimationBar anim={anim} onExportGif={exportGif} />}
           {openPanel === "material" && (
             <div className="shrink-0 flex flex-wrap items-center gap-1.5 p-2 rounded-lg border border-slate-800 bg-slate-900/60">
               <button onClick={addBall} className={`${iconBtn} ${iconBtnOff}`}>
