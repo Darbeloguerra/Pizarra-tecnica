@@ -1,0 +1,39 @@
+/* Tema claro y limpio: fondo #F3F4F1, tarjetas blancas, acento verde #0B6B45.
+   Se activa con la clase .theme-light en el contenedor raíz y sustituye (con más prioridad)
+   a los colores del tema oscuro, sin tocar el dibujo del campo. */
+.theme-light { color-scheme: light; }
+.theme-light.bg-slate-950, .theme-light .bg-slate-950 { background-color: #F3F4F1 !important; }
+.theme-light .bg-slate-900 { background-color: #FFFFFF !important; }
+.theme-light .bg-slate-900\/80 { background-color: rgba(255,255,255,0.94) !important; }
+.theme-light .bg-slate-900\/60 { background-color: rgba(255,255,255,0.86) !important; }
+.theme-light .bg-slate-800 { background-color: #EEF0EB !important; }
+.theme-light .bg-slate-800\/60 { background-color: rgba(238,240,235,0.85) !important; }
+.theme-light .bg-slate-800\/50 { background-color: rgba(238,240,235,0.75) !important; }
+.theme-light .bg-slate-800\/40 { background-color: rgba(238,240,235,0.6) !important; }
+.theme-light .bg-slate-700 { background-color: #E1E5DC !important; }
+.theme-light .bg-black\/30 { background-color: #E6E9E1 !important; }
+.theme-light .border-slate-800 { border-color: #E3E6DE !important; }
+.theme-light .border-slate-700 { border-color: #D3D8CD !important; }
+.theme-light .border-slate-600 { border-color: #BCC4B6 !important; }
+.theme-light .border-slate-500, .theme-light .hover\:border-slate-500:hover { border-color: #8C978A !important; }
+.theme-light .text-slate-100 { color: #1B241C !important; }
+.theme-light .text-slate-200, .theme-light .hover\:text-slate-200:hover { color: #263027 !important; }
+.theme-light .text-slate-300, .theme-light .hover\:text-slate-300:hover { color: #3C483D !important; }
+.theme-light .text-slate-400 { color: #5D6A5E !important; }
+.theme-light .text-slate-500 { color: #7A877B !important; }
+.theme-light .text-slate-600 { color: #98A399 !important; }
+.theme-light .text-emerald-400, .theme-light .text-emerald-500 { color: #0B6B45 !important; }
+.theme-light .text-emerald-300\/80 { color: rgba(11,107,69,0.85) !important; }
+.theme-light .bg-emerald-600 { background-color: #0B6B45 !important; }
+.theme-light .bg-emerald-500, .theme-light .hover\:bg-emerald-500:hover { background-color: #0E7F52 !important; }
+.theme-light .bg-emerald-700 { background-color: #095A39 !important; }
+.theme-light .border-emerald-400, .theme-light .border-emerald-500, .theme-light .border-emerald-600,
+.theme-light .hover\:border-emerald-600:hover { border-color: #0B6B45 !important; }
+.theme-light .bg-emerald-600.text-white, .theme-light .hover\:bg-emerald-500.text-white,
+.theme-light .bg-emerald-700.text-white { color: #FFFFFF !important; }
+.theme-light .text-amber-400, .theme-light .text-amber-400\/90 { color: #92600A !important; }
+.theme-light .text-rose-300, .theme-light .text-rose-400 { color: #B91C1C !important; }
+.theme-light .bg-rose-600, .theme-light .bg-rose-700, .theme-light .hover\:bg-rose-700:hover { background-color: #DC2626 !important; }
+.theme-light input[type="number"], .theme-light input[type="text"], .theme-light select, .theme-light textarea {
+  background-color: #FFFFFF !important; color: #1B241C !important; border-color: #D3D8CD !important;
+}
