@@ -18,6 +18,10 @@ import AnimationBar from "./components/AnimationBar.jsx";
 import PlayerToken from "./components/pitch/PlayerToken.jsx";
 import MarkerShape from "./components/pitch/MarkerShape.jsx";
 import GoalGraphic from "./components/pitch/GoalGraphic.jsx";
+import TopBar from "./components/shell/TopBar.jsx";
+import SideRail from "./components/shell/SideRail.jsx";
+import BottomBar from "./components/shell/BottomBar.jsx";
+import { Cursor as IcCursor, Pencil as IcPencil, Dashed as IcDashed, Users as IcUsers, Ball as IcBall, Rotate as IcRotate } from "./components/shell/icons.jsx";
 export default function EIIEditor() {
   const svgRef = useRef(null);
   const dragRef = useRef(null);
@@ -120,6 +124,7 @@ export default function EIIEditor() {
   const [editTextDraft, setEditTextDraft] = useState("");
   const [showInfo, setShowInfo] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [dataOpen, setDataOpen] = useState(() => (typeof window === "undefined" ? true : window.innerWidth >= 1100));
   const [openPanel, setOpenPanel] = useState(null); // "herramientas" | "zonas" | "equipos" | "material" | null
   const togglePanel = (key) => setOpenPanel((cur) => (cur === key ? null : key));
   const [sidebarTab, setSidebarTab] = useState("datos");
@@ -470,6 +475,7 @@ export default function EIIEditor() {
     };
   }, [toSvgPoint, nextZoneId, drawTool, lineStyle, lineCurve, markerShape, drawColor, nextLineId, nextMarkerId, viewMode, snapToZoneCenter]);
   const startCreate = (e) => {
+    if (openPanel) setOpenPanel(null);
     if (drawTool === "line" || drawTool === "arrow" || drawTool === "zigzag") {
       const p = toSvgPoint(e.clientX, e.clientY);
       dragRef.current = { type: "drawLine", startX: p.x, startY: p.y };
@@ -1032,52 +1038,23 @@ export default function EIIEditor() {
         .text-rose-300, .text-rose-400 { color: #EF4444 !important; }
         .bg-rose-700, .hover\\:bg-rose-700:hover { background-color: #EF4444 !important; }
       `}</style>
-      <header className="shrink-0 px-3 py-1.5 border-b border-slate-800 flex items-center gap-3">
-        <h1 className="text-base font-semibold tracking-tight text-emerald-400">Pizarra Técnica</h1>
-        {loadedTask && (
-          <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 truncate max-w-[160px]" title={`Editando: ${loadedTask.name}`}>
-            📝 {loadedTask.name}
-          </span>
-        )}
-        {zoomedZone && (
-          <button onClick={() => setZoomedZoneId(null)} className="text-[11px] px-2 py-0.5 rounded bg-emerald-700 text-white font-medium">
-            🔍 Salir del zoom
-          </button>
-        )}
-        <span className="text-[10px] text-slate-500 uppercase tracking-widest hidden md:inline">Diseñador de tareas · Sub-19 · Tabla 4.2, Castellano &amp; Casamichana (2016)</span>
-        <div className="ml-auto flex items-center gap-1.5">
-          {authedUser?.isAdmin && (
-            <button onClick={() => setShowUserAdmin(true)} className="px-2.5 py-1.5 rounded-md border text-xs font-medium bg-slate-900 border-slate-700 hover:border-emerald-600">
-              Usuarios
-            </button>
-          )}
-          <button onClick={() => setAuthedUser(null)} className="px-2.5 py-1.5 rounded-md border text-xs font-medium bg-slate-900 border-slate-700 hover:border-slate-500" title={authedUser?.name}>
-            Salir
-          </button>
-          <button onClick={() => setShowSaveForm((v) => !v)} className={`px-2.5 py-1.5 rounded-md border text-xs font-medium ${showSaveForm ? "bg-slate-700 border-slate-500" : "bg-slate-900 border-slate-700 hover:border-emerald-600"}`}>
-            Guardar
-          </button>
-          <button onClick={toggleTheme} title="Cambiar entre tema claro y oscuro" className="px-2.5 py-1.5 rounded-md border text-xs font-medium bg-slate-900 border-slate-700 hover:border-slate-500 text-slate-300">
-            {theme === "light" ? "🌙 Oscuro" : "☀ Claro"}
-          </button>
-          <button onClick={() => setShowLibrary(true)} className="px-2.5 py-1.5 rounded-md border text-xs font-medium bg-slate-900 border-slate-700 hover:border-emerald-600">
-            Biblioteca {library.length > 0 && <span className="text-emerald-400">({library.length})</span>}
-          </button>
-          <label className="flex items-center gap-1 text-[10px] text-slate-400 select-none" title="Incluir el panel de datos de la zona seleccionada en la imagen exportada">
-            <input type="checkbox" checked={exportIncludeData} onChange={(e) => setExportIncludeData(e.target.checked)} />
-            +Datos
-          </label>
-          <button onClick={() => exportPNG(exportIncludeData)} className="p-1.5 rounded-md border bg-slate-900 border-slate-700 hover:border-emerald-600" title="Exportar como PNG">
-            <Download size={15} />
-          </button>
-          <button onClick={() => setShowInfo((v) => !v)} className={`p-1.5 rounded-md border ${showInfo ? "bg-slate-700 border-slate-500" : "bg-slate-900 border-slate-700"}`} title="Fuentes">
-            <Info size={15} />
-          </button>
-          <button onClick={() => setShowSettings((v) => !v)} className={`p-1.5 rounded-md border ${showSettings ? "bg-slate-700 border-slate-500" : "bg-slate-900 border-slate-700"}`} title="Ajustes">
-            <Settings2 size={15} />
-          </button>
-        </div>
-      </header>
+      <TopBar
+        taskName={loadedTask?.name}
+        pill={stats && stats.quadrant ? { text: `${QUADRANT_LABEL[stats.quadrant]}${stats.eii !== null ? " · " + stats.eii.toFixed(0) + " m²/jug" : ""}`, bg: QUADRANT_COLOR[stats.quadrant] + "26", fg: QUADRANT_COLOR[stats.quadrant], dot: QUADRANT_COLOR[stats.quadrant] } : null}
+        libCount={library.length}
+        onLibrary={() => setShowLibrary(true)}
+        onExportPNG={() => exportPNG(exportIncludeData)}
+        exportIncludeData={exportIncludeData} setExportIncludeData={setExportIncludeData}
+        dataOpen={dataOpen} onToggleData={() => setDataOpen((v) => !v)}
+        saveOpen={showSaveForm} onSave={() => setShowSaveForm((v) => !v)}
+        onLegend={() => setShowInfo((v) => !v)}
+        userName={authedUser?.name} isAdmin={!!authedUser?.isAdmin}
+        onUsers={() => setShowUserAdmin(true)}
+        theme={theme} onToggleTheme={toggleTheme}
+        onSettings={() => setShowSettings((v) => !v)}
+        onLogout={() => setAuthedUser(null)}
+        zoomActive={!!zoomedZone} onExitZoom={() => setZoomedZoneId(null)}
+      />
       {showSaveForm && (
         <div className="shrink-0 px-3 py-2 bg-slate-900/80 border-b border-slate-800 flex flex-wrap items-center gap-2 text-xs">
           {loadedTask && (
@@ -1276,29 +1253,20 @@ export default function EIIEditor() {
         </div>
       )}
       <div className="flex-1 flex min-h-0">
-        <div className="flex-1 min-w-0 min-h-0 p-1.5 flex flex-col gap-1.5">
-          <div className="shrink-0 flex items-center gap-1.5 flex-wrap">
-            <button onClick={() => togglePanel("herramientas")} className={`${iconBtn} ${openPanel === "herramientas" ? iconBtnOn : iconBtnOff}`}>
-              <MousePointer2 size={16} /> Herramientas
-            </button>
-            <button onClick={() => togglePanel("zonas")} className={`${iconBtn} ${openPanel === "zonas" ? iconBtnOn : iconBtnOff}`}>
-              <Square size={16} /> Zonas
-            </button>
-            <button onClick={() => togglePanel("equipos")} className={`${iconBtn} ${openPanel === "equipos" ? iconBtnOn : iconBtnOff}`}>
-              <Circle size={16} /> Equipos
-            </button>
-            <button onClick={() => togglePanel("material")} className={`${iconBtn} ${openPanel === "material" ? iconBtnOn : iconBtnOff}`}>
-              <Disc size={16} /> Material
-            </button>
-            <button onClick={() => anim.setOn(!anim.on)} className={`${iconBtn} ${anim.on ? iconBtnOn : iconBtnOff}`}>
-              ▶ Animación
-            </button>
-            <button onClick={reset} className={`${iconBtn} ${iconBtnOff} ml-auto`}>
-              <RotateCcw size={16} /> Reiniciar
-            </button>
-          </div>
+        <SideRail
+          items={[
+            { key: "sel", label: "Seleccionar", icon: <IcCursor />, active: !drawTool && !drawing && !openPanel, onClick: () => { setDrawTool(null); setDrawing(false); setOpenPanel(null); } },
+            { key: "herramientas", label: "Dibujar", icon: <IcPencil />, active: openPanel === "herramientas" || !!drawTool, onClick: () => togglePanel("herramientas") },
+            { key: "zonas", label: "Zonas", icon: <IcDashed />, active: openPanel === "zonas" || drawing, onClick: () => togglePanel("zonas") },
+            { key: "equipos", label: "Equipos", icon: <IcUsers />, active: openPanel === "equipos", onClick: () => togglePanel("equipos") },
+            { key: "material", label: "Material", icon: <IcBall />, active: openPanel === "material", onClick: () => togglePanel("material") },
+          ]}
+          onReset={reset} resetIcon={<IcRotate />}
+        />
+        <div className="flex-1 min-w-0 min-h-0 relative">
+          <div className="absolute left-3 top-3 right-3 z-20 flex flex-col gap-2 items-start pointer-events-none">
           {openPanel === "herramientas" && (
-            <div className="shrink-0 flex flex-wrap items-center gap-1.5 p-2 rounded-lg border border-slate-800 bg-slate-900/60">
+            <div className="flex flex-wrap items-center gap-1.5 p-2.5 rounded-2xl border border-slate-700 bg-slate-900/80 shadow-xl max-w-full pointer-events-auto">
               <button
                 onClick={() => setDrawTool(null)}
                 title="Seleccionar / mover"
@@ -1406,7 +1374,7 @@ export default function EIIEditor() {
             </div>
           )}
           {openPanel === "zonas" && (
-            <div className="shrink-0 flex flex-wrap items-center gap-1.5 p-2 rounded-lg border border-slate-800 bg-slate-900/60">
+            <div className="flex flex-wrap items-center gap-1.5 p-2.5 rounded-2xl border border-slate-700 bg-slate-900/80 shadow-xl max-w-full pointer-events-auto">
               <button onClick={() => setDrawing((d) => !d)} className={`${iconBtn} ${drawing ? iconBtnOn : iconBtnOff}`}>
                 <Square size={16} /> Manual
               </button>
@@ -1422,7 +1390,7 @@ export default function EIIEditor() {
             </div>
           )}
           {openPanel === "equipos" && (
-            <div className="shrink-0 flex flex-wrap items-center gap-1.5 p-2 rounded-lg border border-slate-800 bg-slate-900/60">
+            <div className="flex flex-wrap items-center gap-1.5 p-2.5 rounded-2xl border border-slate-700 bg-slate-900/80 shadow-xl max-w-full pointer-events-auto">
               {TEAMS.map((t) => (
                 <button key={t.key} onClick={() => addPlayer(t.key)} className={`${iconBtn} ${iconBtnOff}`}>
                   <Circle size={16} fill={t.color} stroke={t.color} /> {t.label}
@@ -1450,13 +1418,12 @@ export default function EIIEditor() {
             </div>
           )}
           {drawTool && drawTool !== "text" && (
-            <div className="shrink-0 px-1 text-[11px] text-emerald-300/80">
+            <div className="px-3 py-1 rounded-full bg-slate-900/80 border border-slate-700 shadow text-[11px] pointer-events-auto text-emerald-300/80">
               {{ line: "Línea", arrow: "Flecha", zigzag: "Zigzag", marker: "Marca" }[drawTool] || "Dibujo"} · traza también dentro de zonas y subzonas
             </div>
           )}
-          {anim.on && <AnimationBar anim={anim} onExportGif={exportGif} />}
           {openPanel === "material" && (
-            <div className="shrink-0 flex flex-wrap items-center gap-1.5 p-2 rounded-lg border border-slate-800 bg-slate-900/60">
+            <div className="flex flex-wrap items-center gap-1.5 p-2.5 rounded-2xl border border-slate-700 bg-slate-900/80 shadow-xl max-w-full pointer-events-auto">
               <button onClick={addBall} className={`${iconBtn} ${iconBtnOff}`}>
                 <Disc size={16} /> Balón
               </button>
@@ -1489,7 +1456,8 @@ export default function EIIEditor() {
               </button>
             </div>
           )}
-          <div className="flex-1 min-w-0 min-h-0 rounded-lg border border-slate-800 bg-black/30 overflow-hidden">
+          </div>
+          <div className="absolute inset-0 bg-black/30 overflow-hidden">
             <svg
               ref={svgRef}
               viewBox={zoomVB ? `${zoomVB.x} ${zoomVB.y} ${zoomVB.w} ${zoomVB.h}` : halfMode ? `0 0 ${halfDispW} ${halfDispH}` : `${vbX} ${vbY} ${vbW} ${vbH}`}
@@ -1864,8 +1832,14 @@ export default function EIIEditor() {
               </g>
             </svg>
           </div>
+          {anim.on && (
+            <div className="absolute left-3 right-3 bottom-3 z-20 rounded-2xl border border-slate-700 bg-slate-900/80 shadow-xl">
+              <AnimationBar anim={anim} onExportGif={exportGif} />
+            </div>
+          )}
         </div>
-        <aside className="w-64 shrink-0 border-l border-slate-800 flex flex-col">
+        {dataOpen && (
+        <aside className="w-72 shrink-0 border-l border-slate-800 bg-slate-900 flex flex-col z-30">
           {!effectiveSource ? (
             <div className="p-4 flex-1 flex items-center justify-center text-center">
               <p className="text-xs text-slate-500">Toca una zona del campo,<br />o crea una con "Manual" / "Campo completo" / "1/2 campo".</p>
@@ -2033,7 +2007,18 @@ export default function EIIEditor() {
             </>
           )}
         </aside>
+        )}
       </div>
+      <BottomBar
+        view={zoomedZone ? "zone" : viewMode}
+        onView={(k) => {
+          if (k === "zone") { if (selectedZone) setZoomedZoneId(selectedZone.id); return; }
+          setZoomedZoneId(null); setViewMode(k);
+        }}
+        canZone={!!selectedZone}
+        legendOpen={showInfo} onLegend={() => setShowInfo((v) => !v)}
+        animOn={anim.on} onAnim={() => anim.setOn(!anim.on)}
+      />
       {showLibrary && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => setShowLibrary(false)}>
           <div className="bg-slate-900 rounded-lg border border-slate-700 w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
