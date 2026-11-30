@@ -11,6 +11,7 @@ import { apiGetWithRetry, fetchFreshListOrNull } from "./core/api.js";
 import useAuth from "./core/useAuth.js";
 import AuthGate from "./screens/AuthGate.jsx";
 import UserAdminModal from "./components/UserAdminModal.jsx";
+import PlayerToken from "./components/pitch/PlayerToken.jsx";
 import MarkerShape from "./components/pitch/MarkerShape.jsx";
 import GoalGraphic from "./components/pitch/GoalGraphic.jsx";
 export default function EIIEditor() {
@@ -130,6 +131,13 @@ export default function EIIEditor() {
   const [renamingTaskId, setRenamingTaskId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [loadedTaskId, setLoadedTaskId] = useState(null);
+  const [tokenStyle, setTokenStyleRaw] = useState(() => {
+    try { return localStorage.getItem("pizarra.ficha") === "jersey" ? "jersey" : "circle"; } catch (err) { return "circle"; }
+  });
+  const setTokenStyle = (v) => {
+    setTokenStyleRaw(v);
+    try { localStorage.setItem("pizarra.ficha", v); } catch (err) {}
+  };
   const [newPos, setNewPos] = useState("");
   const [newRole, setNewRole] = useState("poseedor");
   const [editingPlayerPosId, setEditingPlayerPosId] = useState(null);
@@ -1276,7 +1284,10 @@ export default function EIIEditor() {
                 <Circle size={16} fill="#7c3aed" stroke="#f8fafc" /> Portero
               </button>
               <div className="w-full flex flex-wrap items-center gap-1.5 pt-1.5 mt-0.5 border-t border-slate-800 text-[11px]">
-                <span className="text-slate-400">Posición:</span>
+                <span className="text-slate-400">Ficha:</span>
+                <button onClick={() => setTokenStyle("circle")} className={`px-2 py-1 rounded-md border ${tokenStyle === "circle" ? "bg-emerald-600 border-emerald-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300"}`}>Círculo</button>
+                <button onClick={() => setTokenStyle("jersey")} className={`px-2 py-1 rounded-md border ${tokenStyle === "jersey" ? "bg-emerald-600 border-emerald-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300"}`}>Camiseta</button>
+                <span className="text-slate-400 ml-2">Posición:</span>
                 {POSITIONS.map((pp) => (
                   <button key={pp} onClick={() => setNewPos((cur) => (cur === pp ? "" : pp))} className={`px-2 py-1 rounded-md border font-semibold ${newPos === pp ? "bg-emerald-600 border-emerald-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500"}`}>{pp}</button>
                 ))}
@@ -1653,46 +1664,27 @@ export default function EIIEditor() {
                 ))}
                 {players.map((p) => (
                   <g key={p.id}>
-                    <ellipse cx={p.x} cy={p.y + PLAYER_R + 3} rx={PLAYER_R * 0.85} ry={PLAYER_R * 0.28} fill="#000" opacity={0.25} />
-                    <circle
-                      cx={p.x} cy={p.y} r={PLAYER_R + 4}
-                      fill={ROLE_RING[p.role]}
-                      stroke="#0f172a" strokeWidth={1}
-                      onPointerDown={(e) => { e.stopPropagation(); toggleRolePlayer(p.id); }}
-                      style={{ cursor: p.team === "comodin" ? "default" : "pointer" }}
+                    <PlayerToken
+                      x={p.x} y={p.y} team={p.team} role={p.role} label={p.pos} jersey={tokenStyle === "jersey"} rot={halfMode ? -90 : 0}
+                      onBodyDown={startMovePlayer(p.id)}
+                      onRingDown={(e) => { e.stopPropagation(); toggleRolePlayer(p.id); }}
+                      ringCursor={p.team === "comodin" ? "default" : "pointer"}
                     />
-                    <circle
-                      cx={p.x} cy={p.y} r={PLAYER_R}
-                      fill={`url(#grad-${p.team})`} stroke="#111827" strokeWidth={1.5}
-                      onPointerDown={startMovePlayer(p.id)}
-                      style={{ cursor: "grab" }}
-                      filter="url(#softShadow)"
-                    />
-                    {p.pos && (
-                      <text x={p.x} y={p.y + 3} textAnchor="middle" fontSize="8" fontWeight="700" fill={LIGHT_TEAMS.includes(p.team) ? "#111827" : "#f8fafc"} pointerEvents="none" transform={halfMode ? `rotate(-90 ${p.x} ${p.y})` : undefined}>
-                        {p.pos}
-                      </text>
-                    )}
                     {isActive("player", p.id) && (
                       <>
-                        <text x={p.x - 8} y={p.y - 20} textAnchor="middle" fontSize="12" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); startEditPlayerPos(p); }} style={{ cursor: "pointer" }}>✎</text>
-                        <text x={p.x + 8} y={p.y - 20} textAnchor="middle" fontSize="14" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); removePlayer(p.id); }} style={{ cursor: "pointer" }}>✕</text>
+                        <text x={p.x - 8} y={p.y - 24} textAnchor="middle" fontSize="12" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); startEditPlayerPos(p); }} style={{ cursor: "pointer" }}>✎</text>
+                        <text x={p.x + 8} y={p.y - 24} textAnchor="middle" fontSize="14" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); removePlayer(p.id); }} style={{ cursor: "pointer" }}>✕</text>
                       </>
                     )}
                   </g>
                 ))}
                 {goalkeepers.map((k) => (
                   <g key={k.id}>
-                    <ellipse cx={k.x} cy={k.y + PLAYER_R + 3} rx={PLAYER_R * 0.85} ry={PLAYER_R * 0.28} fill="#000" opacity={0.25} />
-                    <circle
-                      cx={k.x} cy={k.y} r={PLAYER_R}
-                      fill="url(#grad-keeper)" stroke="#f8fafc" strokeWidth={1.5}
-                      onPointerDown={startMoveKeeper(k.id)}
-                      style={{ cursor: "grab" }}
-                      filter="url(#softShadow)"
+                    <PlayerToken
+                      x={k.x} y={k.y} team="keeper" role={null} label="PT" jersey={tokenStyle === "jersey"} rot={halfMode ? -90 : 0}
+                      onBodyDown={startMoveKeeper(k.id)}
                     />
-                    <text x={k.x} y={k.y + 4} textAnchor="middle" fontSize="11" fontWeight="700" fill="#f8fafc" pointerEvents="none">P</text>
-                    <text x={k.x} y={k.y - 20} textAnchor="middle" fontSize="14" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); removeGoalkeeper(k.id); }} style={{ cursor: "pointer" }}>{isActive("keeper", k.id) ? "✕" : ""}</text>
+                    <text x={k.x} y={k.y - 24} textAnchor="middle" fontSize="14" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); removeGoalkeeper(k.id); }} style={{ cursor: "pointer" }}>{isActive("keeper", k.id) ? "✕" : ""}</text>
                   </g>
                 ))}
                 {texts.map((t) => (
