@@ -35,15 +35,17 @@ export const TEAMS = [
   { key: "blue", label: "Azul", color: "#2563eb" },
   { key: "red", label: "Rojo", color: "#dc2626" },
   { key: "green", label: "Verde", color: "#16a34a" },
-  { key: "orange", label: "Naranja", color: "#f97316" },
+  { key: "orange", label: "Naranja", color: "#ea580c" },
   { key: "black", label: "Negro", color: "#1f2937" },
-  { key: "sky", label: "Celeste", color: "#38bdf8" },
+  { key: "sky", label: "Celeste", color: "#0ea5e9" },
 ];
 // Equipos de color claro: el texto de la ficha va oscuro para que se lea.
 export const LIGHT_TEAMS = ["yellow", "sky", "comodin"];
 // Posiciones de campo que se pueden asignar a una ficha. El portero (PT) no está aquí:
 // se añade con el botón Portero y no cuenta en el EII.
 export const POSITIONS = ["LD", "LI", "CT", "MC", "INT", "EXT", "DL"];
-export const COMODIN_COLOR = "#f8fafc";
+export const COMODIN_COLOR = "#e2e8f0";
 export const TEAM_COLOR = { ...Object.fromEntries(TEAMS.map((t) => [t.key, t.color])), comodin: COMODIN_COLOR };
-export const ROLE_RING = { poseedor: "#22c55e", defensor: "#ef4444" };
+export const ROLE_RING = { poseedor: "#16a34a", defensor: "#dc2626" };
+// Color del texto sobre cada ficha (tabla T del boceto).
+export const TEAM_TEXT = { yellow: "#111827", blue: "#ffffff", red: "#ffffff", green: "#111827", orange: "#111827", black: "#ffffff", sky: "#0b1220", comodin: "#111827", keeper: "#ffffff" };
