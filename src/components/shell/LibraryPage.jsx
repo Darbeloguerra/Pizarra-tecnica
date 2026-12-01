@@ -50,7 +50,7 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
           <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#0B6B45" /><rect x="7" y="9" width="22" height="18" rx="2" fill="none" stroke="#fff" strokeWidth="1.8" /><path d="M18 9v18" stroke="#fff" strokeWidth="1.8" /><circle cx="18" cy="18" r="3.5" fill="none" stroke="#fff" strokeWidth="1.8" /></svg>
           <div style={{ display: "flex", flexDirection: "column", lineHeight: 1.2 }}>
             <span style={{ fontFamily: SG, fontWeight: 700, fontSize: 18, letterSpacing: "-0.01em" }}>Pizarra Técnica</span>
-            <span style={{ fontSize: 12, color: "#566070" }}>Diseñador de tareas · Sub-19</span>
+            <span style={{ fontSize: 12, color: "#566070" }}>Diseñador de tareas</span>
           </div>
         </div>
         <div style={{ marginLeft: "auto", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
