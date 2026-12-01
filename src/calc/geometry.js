@@ -1,6 +1,8 @@
 import { GRID } from "./constants.js";
 export const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
-export const snapGrid = (v) => Math.round(v / GRID) * GRID;
+let gridStep = GRID;
+export const setGridStep = (v) => { gridStep = v; };
+export const snapGrid = (v) => Math.round(v / gridStep) * gridStep;
 export const lighten = (hex, amt) => {
   const n = parseInt(hex.slice(1), 16);
   const r = clamp((n >> 16) + amt, 0, 255);
