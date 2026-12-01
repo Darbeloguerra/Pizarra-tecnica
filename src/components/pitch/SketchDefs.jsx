@@ -1,4 +1,5 @@
 import { COLOR_PALETTE } from "../../calc/constants.js";
+import { TOKEN_CHIP_GRADIENTS } from "./sketchArt.js";
 
 // Degradados y filtros del boceto (fórmulas idénticas: mix(h,k) con k<0 oscurece y k>0 aclara).
 export const mix = (h, k) => {
@@ -30,6 +31,9 @@ export default function SketchDefs() {
       <clipPath id="cBall"><circle r="10" /></clipPath>
       <filter id="fBlur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.7" /></filter>
       <filter id="fSoft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation=".7" /></filter>
+      <filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="4" /><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  .9 .9 .9 0 -.62" /></filter>
+      <g dangerouslySetInnerHTML={{ __html: TOKEN_CHIP_GRADIENTS }} />
+      <linearGradient id="gGrass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#35895A" /><stop offset="1" stopColor="#2A7449" /></linearGradient>
     </>
   );
 }
