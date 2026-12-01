@@ -1,0 +1,22 @@
+
+body{margin:0}
+button{font-family:inherit;cursor:pointer}
+.tl{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 14px;border:1px solid #E2E4DE;border-radius:10px;background:#fff;color:#0F172A;font-size:13px;font-weight:500;text-decoration:none}
+.tl:hover{border-color:#98A2B3;background:#FAFAF8}
+a{color:#0B6B45}
+.tt{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:76px;padding:6px 4px;border:1px solid #E2E4DE;border-radius:12px;background:#fff;color:#0F172A;font-size:11.5px;font-weight:600;text-align:center}
+.tt:hover{border-color:#98A2B3;background:#FAFAF8}
+.tb{flex:none;width:84px;height:84px;border:0;border-radius:16px;background:transparent;color:#344054;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;font-size:12px;font-weight:600;padding:0;white-space:nowrap}
+.tb:hover{background:#F3F4F1}
+.pop{position:absolute;z-index:30;background:#fff;border:1px solid #E2E4DE;border-radius:16px;box-shadow:0 14px 40px rgba(15,23,42,.22);padding:14px;display:flex;flex-direction:column;gap:12px;max-height:calc(100% - 24px);overflow:auto}
+.pop h4{margin:0;font:600 13px 'Space Grotesk',Inter,sans-serif;color:#566070;text-transform:none}
+.tg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media(max-width:1300px){.lb{display:none!important}}
+.tl{white-space:nowrap}
+@media(max-width:900px){.lb2{display:none!important}header{gap:8px!important}}
+
+/* El boceto no usa el reinicio de Tailwind: se restaura el modelo de caja y el svg en línea. */
+.sk, .sk *{box-sizing:content-box}
+.sk svg{display:inline;vertical-align:baseline}
+.sk button, .sk select, .sk input[type=checkbox], .sk input[type=radio]{box-sizing:border-box}
+.sk{line-height:normal}
