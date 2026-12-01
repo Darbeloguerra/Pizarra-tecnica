@@ -5,7 +5,7 @@ import {
   PITCH_W_M, PITCH_H_M, SCALE, VB_W, VB_H, PLAYER_R, MIN_ZONE_PX, MARGIN_M, MARGIN, GRID, CENTER_SNAP,
   QUADRANT_COLOR, QUADRANT_LABEL, NEUTRAL_COLOR, COLOR_PALETTE, DOSAGE_BY_BAND, TEAMS, POSITIONS, COMODIN_COLOR, TEAM_COLOR, ROLE_RING,
 } from "./calc/constants.js";
-import { clamp, snapGrid, lighten, curveControlPoint, zigzagPathD } from "./calc/geometry.js";
+import { clamp, snapGrid, setGridStep, lighten, curveControlPoint, zigzagPathD } from "./calc/geometry.js";
 import { computeStats } from "./calc/stats.js";
 import { apiGetWithRetry, fetchFreshListOrNull } from "./core/api.js";
 import useAuth from "./core/useAuth.js";
@@ -14,15 +14,12 @@ import UserAdminModal from "./components/UserAdminModal.jsx";
 import { encodeGif } from "./calc/gif.js";
 import { sceneAt, SEGMENT_MS } from "./calc/animation.js";
 import useAnimation from "./core/useAnimation.js";
-import AnimationBar from "./components/AnimationBar.jsx";
 import PlayerToken from "./components/pitch/PlayerToken.jsx";
 import MarkerShape from "./components/pitch/MarkerShape.jsx";
 import SketchDefs from "./components/pitch/SketchDefs.jsx";
+import { PITCH_BASE_SVG, PITCH_LINES_SVG } from "./components/pitch/sketchArt.js";
 import { ConeArt, PoleArt, BallArt, MiniGoalArt, BigGoalArt } from "./components/pitch/MaterialArt.jsx";
-import TopBar from "./components/shell/TopBar.jsx";
-import SideRail from "./components/shell/SideRail.jsx";
-import BottomBar from "./components/shell/BottomBar.jsx";
-import { Cursor as IcCursor, Pencil as IcPencil, Dashed as IcDashed, Users as IcUsers, Ball as IcBall, Rotate as IcRotate } from "./components/shell/icons.jsx";
+import SketchShell from "./components/shell/SketchShell.jsx";
 export default function EIIEditor() {
   const svgRef = useRef(null);
   const dragRef = useRef(null);
@@ -125,7 +122,7 @@ export default function EIIEditor() {
   const [editTextDraft, setEditTextDraft] = useState("");
   const [showInfo, setShowInfo] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [dataOpen, setDataOpen] = useState(() => (typeof window === "undefined" ? true : window.innerWidth >= 1100));
+  const [dataOpen, setDataOpen] = useState(false);
   const [openPanel, setOpenPanel] = useState(null); // "herramientas" | "zonas" | "equipos" | "material" | null
   const togglePanel = (key) => setOpenPanel((cur) => (cur === key ? null : key));
   const [sidebarTab, setSidebarTab] = useState("datos");
@@ -172,6 +169,17 @@ export default function EIIEditor() {
   // horizontal completo. Portería arriba, línea de medio campo abajo.
   const [viewMode, setViewMode] = useState("full");
   const [zoomedZoneId, setZoomedZoneId] = useState(null);
+  // --- Estado del nuevo marco (boceto) ---
+  const [gridM, setGridM] = useState(0.5); // rejilla de ajuste: 1 m o 0,5 m
+  setGridStep(gridM * SCALE);
+  const [skTeam, setSkTeam] = useState("y");
+  const [skPos, setSkPos] = useState("MC");
+  const [skRole, setSkRole] = useState("poseedor");
+  const [cxOpen, setCxOpen] = useState(false);
+  const [toastMsg, setToastMsg] = useState("");
+  const toastTimer = useRef(null);
+  const say = (m) => { clearTimeout(toastTimer.current); setToastMsg(m); toastTimer.current = setTimeout(() => setToastMsg(""), 2600); };
+  const [acctOpen, setAcctOpen] = useState(false);
   const halfMode = viewMode === "half";
   const vbX = -MARGIN;
   const vbY = -MARGIN;
@@ -577,10 +585,10 @@ export default function EIIEditor() {
     const p = toSvgPoint(e.clientX, e.clientY);
     dragRef.current = { type: "moveGoal", id, offX: p.x - g.x, offY: p.y - g.y };
   };
-  const addPlayer = (team) => {
+  const addPlayer = (team, posArg = newPos, roleArg = newRole) => {
     const cx = zones.find((z) => z.id === selectedZoneId);
     const base = cx ? { x: cx.x + cx.w / 2, y: cx.y + cx.h / 2 } : { x: VB_W / 2, y: VB_H / 2 };
-    setPlayers((ps) => [...ps, { id: nextId, team, role: team === "comodin" ? "poseedor" : newRole, pos: newPos, x: base.x + ((ps.length * 17) % 80) - 40, y: base.y + ((ps.length * 11) % 60) - 30 }]);
+    setPlayers((ps) => [...ps, { id: nextId, team, role: team === "comodin" ? "poseedor" : roleArg, pos: posArg, x: base.x + ((ps.length * 17) % 80) - 40, y: base.y + ((ps.length * 11) % 60) - 30 }]);
     setNextId((n) => n + 1);
   };
   const removePlayer = (id) => setPlayers((ps) => ps.filter((p) => p.id !== id));
@@ -1006,12 +1014,180 @@ export default function EIIEditor() {
         { key: "velmax", label: "Vel. máxima", tag: distTag(dStats.velmaxActive, dStats.quadrant === "velocidad", dStats.velmaxActive) },
       ]
     : [];
-  const iconBtn = "flex flex-col items-center justify-center gap-0.5 px-2.5 py-1.5 rounded-lg text-[10px] font-medium border transition min-w-[56px]";
-  const iconBtnOff = "bg-slate-900 border-slate-700 hover:border-slate-500 text-slate-300";
-  const iconBtnOn = "bg-emerald-600 border-emerald-500 text-white";
   if (users === null || showNewRecoveryCode || !authedUser) return <AuthGate {...auth} />;
+  const fieldDims = zoomVB ? [zoomVB.w, zoomVB.h] : halfMode ? [halfDispW, halfDispH] : [vbW, vbH];
+  const fieldAR = Number((fieldDims[0] / fieldDims[1]).toFixed(4));
+  // ---------- Enlace entre el boceto (SketchShell) y las funciones de la app ----------
+  const SK_TEAM = { y: "yellow", b: "blue", r: "red", g: "green", o: "orange", n: "black", s: "sky", c: "comodin" };
+  const SK_T = { y: ["Amarillo", "#EAB308", "#111827"], b: ["Azul", "#2563EB", "#FFFFFF"], r: ["Rojo", "#DC2626", "#FFFFFF"], g: ["Verde", "#16A34A", "#111827"], o: ["Naranja", "#EA580C", "#111827"], n: ["Negro", "#1F2937", "#FFFFFF"], s: ["Celeste", "#0EA5E9", "#0B1220"], c: ["Comodín", "#E2E8F0", "#111827"] };
+  const skMix = (h, k) => { const n = parseInt(h.slice(1), 16); const t = k > 0 ? 255 : 0; const a = Math.abs(k); const ch = [n >> 16, (n >> 8) & 255, n & 255].map((c) => Math.round(c + (t - c) * a)); return "rgb(" + ch.join(",") + ")"; };
+  const SK_POS = [["PT", "Portero"], ["LD", "Lateral derecho"], ["LI", "Lateral izquierdo"], ["CT", "Central"], ["MC", "Mediocentro"], ["INT", "Interior"], ["EXT", "Extremo"], ["DL", "Delantero"]];
+  const skOn = "background:#fff;color:#0F172A;box-shadow:0 1px 2px rgba(15,23,42,.12);";
+  const skOff = "background:transparent;color:#566070;box-shadow:none;";
+  const sOn = "background:#101828;color:#fff;border-color:#101828;";
+  const sOff = "background:#fff;color:#0F172A;border-color:#D0D5DD;";
+  const RON = "background:#101828;color:#fff";
+  const F1 = (n) => String(+Number(n).toFixed(1)).replace(".", ",");
+  const skTool = drawing ? "sel" : ({ line: "line", arrow: "arrow", zigzag: "zig", marker: "mark", text: "text" }[drawTool] || "sel");
+  const skPanel = openPanel || "";
+  const skComodin = skTeam === "c";
+  const skRoleEff = skComodin ? "p" : skRole === "poseedor" ? "p" : "d";
+  const skTm = SK_T[skTeam];
+  const skRing = skRoleEff === "p" ? "#16A34A" : "#DC2626";
+  const pickTool = (k) => () => {
+    setOpenPanel(null); setCxOpen(false); setDrawing(false);
+    if (k === "sel") { setDrawTool(null); return; }
+    if (k === "pen") { setDrawTool(null); say("Lápiz: próximamente"); return; }
+    setDrawTool({ line: "line", arrow: "arrow", zig: "zigzag", mark: "marker", text: "text" }[k]);
+  };
+  const SK_TOOLS = ["sel", "line", "arrow", "zig", "mark", "text", "pen"];
+  const CXO = ["line", "arrow", "zig", "mark"].includes(skTool);
+  const skColors = [["Amarillo", "#FACC15"], ["Rojo", "#EF4444"], ["Azul", "#3B82F6"], ["Verde", "#22C55E"], ["Naranja", "#F97316"], ["Morado", "#A855F7"], ["Blanco", "#F8FAFC"], ["Negro", "#0F172A"]];
+  const curColor = (activeMarker?.color || drawColor || "").toUpperCase();
+  const pickColor = (c) => {
+    setDrawColor(c.toLowerCase());
+    if (activeMarker) setMarkers((ms) => ms.map((m) => (m.id === activeMarker.id ? { ...m, color: c.toLowerCase() } : m)));
+  };
+  const swatches = skColors.map(([name, c]) => ({ name, c, style: "background:" + c + ";" + (curColor === c ? "outline:2px solid #101828;outline-offset:1px" : "outline:1px solid #D0D5DD"), pick: () => pickColor(c) }));
+  const setMarkerDim = (axis) => (e) => {
+    const raw = e.target.value;
+    setMarkerDimDraft((d) => ({ ...d, [axis]: raw }));
+    const n = Number(raw);
+    if (activeMarker && Number.isFinite(n) && n > 0) setMarkers((ms) => ms.map((m) => (m.id === activeMarker.id ? { ...m, [axis]: Math.max(n * SCALE, MIN_ZONE_PX) } : m)));
+  };
+  // Datos de la zona para el cajón
+  const dS = dStats || null;
+  const KEYQ = { resistencia: "rs", fuerza: "fz", velocidad: "vl", recuperatorio: "rc" };
+  const zkey = dS && dS.quadrant ? KEYQ[dS.quadrant] : "";
+  const NM = { rs: "Resistencia", fz: "Fuerza", vl: "Velocidad", rc: "Recuperación", "": "Sin jugadores" };
+  const BG = { rs: "background:#FFE4E6;color:#9F1239", fz: "background:#EDE9FE;color:#5B21B6", vl: "background:#DBEAFE;color:#1E40AF", rc: "background:#D1FAE5;color:#065F46", "": "background:#F3F4F1;color:#566070" };
+  const DM = { rs: "Distancia total", fz: "Acel. / decel.", vl: "HSR · Sprint · Vel. máx", rc: "Recuperación", "": "Sin jugadores en la zona" };
+  const cellOn = (k, bg, ring) => (zkey === k ? "background:" + bg + ";color:#fff;font-weight:700;box-shadow:0 0 0 3px " + ring : null);
+  const kk = (key, col) => (zkey === key ? { on: true, row: "color:#0F172A;font-weight:600", dot: "background:" + col + ";color:#fff" } : { on: false, row: "color:#566070", dot: "border:1.5px solid #D0D5DD" });
+  const inZ = dS ? dS.inside : [];
+  const cnt = (t) => inZ.filter((p) => p.team === t).length;
+  const roleT = (t) => { const arr = inZ.filter((p) => p.team === t); return arr.length === 0 || arr.filter((p) => p.role === "poseedor").length * 2 >= arr.length ? { t: "Ataque", st: "background:#DCFCE7;color:#166534" } : { t: "Defensa", st: "background:#FEE2E2;color:#991B1B" }; };
+  const DR = [[2, 6, "30\"–1'", "3'"], [1, 4, "3'–4'", "2'"], [1, 3, "5'–7'", "2'"], [1, 2, "8'–10'", "2'"]];
+  const major = dS ? dS.teamCount : 0;
+  const di = !major ? -1 : major <= 2 ? 0 : major <= 4 ? 1 : major <= 7 ? 2 : 3;
+  const dz = effectiveSource === "marker" ? activeMarker : selectedZone;
+  const zi = {
+    dim: dz ? F1(dz.w / SCALE) + " × " + F1(dz.h / SCALE) + " m" : "—", n: inZ.length, name: NM[zkey], badge: BG[zkey], demand: DM[zkey],
+    areaS: dS ? Math.round(dS.areaM2).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".") : "—", eiiS: dS && dS.eii !== null ? F1(dS.eii) : "–", major, side: dS ? F1(dS.minSide) : "—",
+    ny: cnt("yellow"), nb: cnt("blue"), nc: cnt("comodin"), atk: dS ? dS.poseedores : 0, def: dS ? dS.defensores : 0,
+    ry: roleT("yellow"), rb: roleT("blue"), rc2: { t: "Ataque", st: "background:#DCFCE7;color:#166534" },
+    cell: { fz: cellOn("fz", "#5B21B6", "#EDE9FE") || "background:#EDE9FE;color:#5B21B6;font-weight:600", rc: cellOn("rc", "#047857", "#D1FAE5") || "background:#D1FAE5;color:#065F46;font-weight:600", rs: cellOn("rs", "#BE123C", "#FFE4E6") || "background:#FFE4E6;color:#9F1239;font-weight:600", vl: cellOn("vl", "#1D4ED8", "#DBEAFE") || "background:#DBEAFE;color:#1E40AF;font-weight:600" },
+    k0: kk("rs", "#BE123C"), k1: kk("fz", "#334155"), k2: kk("vl", "#1D4ED8"),
+    fmt: major ? major + " vs " + major : "—", dose: di < 0 ? "—" : DR[di][0] + (DR[di][0] > 1 ? " series" : " serie") + " × " + DR[di][1] + " rep · " + DR[di][2], rest: di < 0 ? "—" : DR[di][3],
+    dr0: di === 0 ? "background:#E4F2EA;font-weight:500" : "", dr1: di === 1 ? "background:#E4F2EA;font-weight:500" : "", dr2: di === 2 ? "background:#E4F2EA;font-weight:500" : "", dr3: di === 3 ? "background:#E4F2EA;font-weight:500" : "",
+  };
+  // Fotogramas (miniaturas)
+  const liveScene = sceneRef.current;
+  const frameList = anim.frames.length ? anim.frames : [liveScene];
+  const roleChangedAt = (i) => {
+    if (i === 0 || !anim.frames[i - 1]) return false;
+    const prev = new Map((anim.frames[i - 1].players || []).map((p) => [p.id, p.role]));
+    return (anim.frames[i].players || []).some((p) => prev.has(p.id) && prev.get(p.id) !== p.role);
+  };
+  const frameDots = (sc) => {
+    const zr = (sc.zones || []).find((z) => z.id === selectedZoneId) || (sc.zones || [])[0];
+    if (!zr) return [];
+    return (sc.players || []).map((p) => ({ x: Math.max(3, Math.min(77, 18 + ((p.x - zr.x) / zr.w) * 44)), y: Math.max(3, Math.min(47, 9 + ((p.y - zr.y) / zr.h) * 32)), c: TEAM_COLOR[p.team] || "#E2E8F0", s: p.role === "poseedor" ? "#4ADE80" : "#F87171" }));
+  };
+  const viewNow = zoomedZone ? "zone" : viewMode === "blank" ? "grass" : viewMode;
+  const goView = (k) => () => {
+    if (k === "zone") { if (selectedZone) setZoomedZoneId(selectedZone.id); else say("Selecciona una zona para hacer zoom"); return; }
+    setZoomedZoneId(null); setViewMode(k === "grass" ? "blank" : k);
+  };
+  const initials = (authedUser?.name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
+  const sv = {
+    accent: "#0B6B45", zi,
+    taskName: loadedTask?.name || "Nueva tarea", taskState: loadedTask ? "" : "· sin guardar", initials,
+    acct: () => setAcctOpen((o) => !o), openLib: () => setShowLibrary(true), openSettings: () => setShowSettings(true),
+    hd: { png: () => exportPNG(exportIncludeData), save: () => setShowSaveForm((s) => !s), info: () => setOpenPanel(openPanel === "info" ? null : "info"), reset: () => { reset(); say("Pizarra reiniciada"); }, count: library.length },
+    rail: {
+      sel: skTool === "sel" && !skPanel ? RON : "", tools: skPanel === "tools" || (skTool !== "sel") ? RON : "", teams: skPanel === "teams" ? RON : "", leg: skPanel === "leg" ? "background:#101828;color:#fff;border-color:#101828" : "",
+      toolLabel: ({ line: "Línea", arrow: "Flecha", zig: "Zigzag", mark: "Zona", text: "Texto" })[skTool] || "Herramientas",
+    },
+    pickT: Object.fromEntries(SK_TOOLS.map((k) => [k, pickTool(k)])),
+    tst: Object.fromEntries(SK_TOOLS.map((k) => [k, skTool === k && k !== "pen" ? "background:#101828;color:#fff;border-color:#101828" : ""])),
+    pickTools: () => setOpenPanel(openPanel === "tools" ? null : "tools"),
+    pickTeams: () => setOpenPanel(openPanel === "teams" ? null : "teams"),
+    pickLeg: () => setOpenPanel(openPanel === "leg" ? null : "leg"),
+    closePanel: () => setOpenPanel(null),
+    showScrim: !!skPanel, showTools: skPanel === "tools", showTeams: skPanel === "teams", showLeg: skPanel === "leg", showInfo: skPanel === "info",
+    pickDatos: () => setSidebarTab("datos"), pickDosis: () => setSidebarTab("dosis"),
+    showDatos: sidebarTab !== "dosis", showDosis: sidebarTab === "dosis",
+    st: { datos: sidebarTab !== "dosis" ? skOn : skOff, dosis: sidebarTab === "dosis" ? skOn : skOff },
+    zt: { draw: () => { setOpenPanel(null); setDrawTool(null); setDrawing(true); say("Manual: arrastra en el campo para dibujar una zona"); }, dup: () => { setOpenPanel(null); duplicateZone(); } },
+    vw: {
+      opts: [["full", "Completo"], ["half", "½ campo"], ["zone", "Zona"], ["grass", "Solo césped"]].map(([k, label]) => ({ label, pick: goView(k), style: viewNow === k ? skOn : skOff })),
+      isHalf: false, sides: [],
+      pickFull: () => { setOpenPanel(null); addFullFieldZone(); say("Zona: campo completo"); },
+      pickHalf: () => { setOpenPanel(null); addHalfFieldZone(); say("Zona: ½ campo"); },
+    },
+    gd: { opts: [[1, "1 m"], [0.5, "0,5 m"]].map(([n, label]) => ({ label, pick: () => setGridM(n), style: gridM === n ? skOn : skOff })) },
+    am: {
+      on: anim.on, pressed: anim.on ? "true" : "false",
+      style: anim.on ? "background:#0B6B45;color:#fff;border-color:#0B6B45" : "background:#fff;color:#0F172A",
+      toggle: () => anim.setOn(!anim.on),
+    },
+    anim: {
+      playLabel: anim.playing ? "Parar" : "Reproducir",
+      icon: anim.playing ? "M6 5h4v14H6zM14 5h4v14h-4z" : "M7 4l13 8-13 8z",
+      togglePlay: () => (anim.playing ? anim.stop() : anim.play()),
+      add: anim.addFrame, del: anim.removeFrame, loop: anim.loop, toggleLoop: () => anim.setLoop(!anim.loop), exportGif,
+      speeds: [[0.5, "×0,5"], [1, "×1"], [2, "×2"]].map(([n, label]) => ({ label, pick: () => anim.setSpeed(n), style: anim.speed === n ? skOn : skOff })),
+      eii: stats && stats.eii !== null ? Math.round(stats.eii) : "–", count: stats ? stats.inside.length : 0,
+      frames: frameList.map((sc, i) => ({
+        label: "Fotograma " + (i + 1), dots: frameDots(i === anim.cur ? liveScene : sc), changed: roleChangedAt(i), pick: () => anim.goTo(i),
+        style: i === anim.cur ? "border:2px solid #0B6B45;box-shadow:0 0 0 3px #E4F2EA" : "border:1px solid #E2E4DE",
+      })),
+    },
+    dw: {
+      pressed: dataOpen ? "true" : "false", btn: dataOpen ? "background:#101828;color:#fff;border-color:#101828" : "",
+      toggle: () => setDataOpen((o) => !o), close: () => setDataOpen(false),
+      style: "position:absolute;z-index:40;top:0;right:0;bottom:0;width:min(450px,94%);background:#fff;border-left:1px solid #E2E4DE;box-shadow:-12px 0 40px rgba(15,23,42,.18);padding:16px;overflow:auto;transition:transform .26s ease;box-sizing:border-box;" + (dataOpen ? "transform:none" : "transform:translateX(104%);visibility:hidden"),
+    },
+    cx: {
+      open: CXO, color: ["line", "arrow", "zig"].includes(skTool), mark: skTool === "mark",
+      toggle: () => setCxOpen((o) => !o), label: cxOpen ? "Opciones ▴" : "Opciones ▾",
+      btn: cxOpen ? "background:#101828;color:#fff;border-color:#101828" : "",
+      style: "position:absolute;top:52px;right:12px;width:min(620px,calc(100% - 24px));max-height:calc(100% - 70px);overflow:auto;z-index:25;background:#fff;border:1px solid #E2E4DE;border-radius:14px;box-shadow:0 14px 40px rgba(15,23,42,.22);box-sizing:border-box;" + (CXO && cxOpen ? "" : "display:none"),
+    },
+    extra: {
+      line: skTool === "line" || skTool === "arrow" || skTool === "zig",
+      styles: [["solid", "Continuo"], ["dashed", "Discontinuo"]].map(([k, label]) => ({ label, pick: () => setLineStyle(k), style: lineStyle === k ? skOn : skOff })),
+      curve: { label: lineCurve ? "✓ Curva" : "Curva", pick: () => setLineCurve((c) => !c), style: lineCurve ? sOn : sOff },
+    },
+    pcs: skColors.map(([name, c]) => ({ name, style: "background:" + c + ";" + ((drawColor || "").toUpperCase() === c ? "outline:2px solid #101828;outline-offset:1px" : "outline:1px solid #D0D5DD"), pick: () => pickColor(c) })),
+    swatches, markerColor: curColor,
+    zn: {
+      wm: markerDimDraft.w, hm: markerDimDraft.h, setW: setMarkerDim("w"), setH: setMarkerDim("h"),
+      mcA: String(!!activeMarker?.countsData), mcTg: toggleMarkerCountsData, mcCk: activeMarker?.countsData ? "✓" : "",
+      mcBox: activeMarker?.countsData ? "background:#0B6B45;color:#fff;border:1px solid #0B6B45" : "background:#fff;border:1px solid #98A2B3",
+    },
+    pen: { on: false, recLabel: "", recStyle: "", toggleRec: () => {}, opens: [], undo: () => {}, clear: () => {} },
+    ps: { del: () => {}, delOn: false },
+    sel: {
+      teamName: skTm[0], pos: skPos, comodin: skComodin, gk: skPos === "PT",
+      pvStyle: "background:radial-gradient(circle at 35% 28%," + skMix(skTm[1], 0.45) + "," + skTm[1] + " 55%," + skMix(skTm[1], -0.32) + ");color:" + skTm[2] + ";box-shadow:0 0 0 2.5px #fff,0 0 0 5.5px " + skRing,
+      roleLabel: skRoleEff === "p" ? "Ataque" : "Defensa",
+      tk: Object.fromEntries(Object.keys(SK_T).map((k) => [k, () => setSkTeam(k)])),
+      ts: Object.fromEntries(Object.keys(SK_T).map((k) => [k, k === skTeam ? "border-color:#101828;box-shadow:0 0 0 1px #101828" : ""])),
+      positions: SK_POS.map(([code, name]) => ({ code, name, style: code === skPos ? sOn : sOff, pick: () => setSkPos(code) })),
+      rpStyle: skRoleEff === "p" ? sOn : sOff,
+      rdStyle: skComodin ? "background:#F3F4F1;color:#98A2B3;border-color:#E2E4DE;cursor:not-allowed;" : skRoleEff === "d" ? sOn : sOff,
+      pickAtk: () => setSkRole("poseedor"), pickDef: () => { if (!skComodin) setSkRole("defensor"); },
+      place: () => { if (skPos === "PT" && !skComodin) addGoalkeeper(); else addPlayer(SK_TEAM[skTeam], skComodin ? "" : skPos, skComodin ? "poseedor" : skRole); say("Ficha colocada en el campo"); },
+    },
+    ficha: { pickC: () => setTokenStyle("circle"), pickS: () => setTokenStyle("jersey"), cStyle: tokenStyle === "circle" ? sOn : sOff, sStyle: tokenStyle === "jersey" ? sOn : sOff },
+    mat: { cone: () => addMaterial("cone"), pica: () => addMaterial("pole"), balon: addBall, mini: addMiniGoal, porteria: () => addMaterial("biggoal") },
+    toast: { on: !!toastMsg, t: toastMsg },
+  };
+  const acctBtn = { display: "block", width: "100%", textAlign: "left", padding: "9px 10px", border: 0, background: "transparent", fontSize: 13, color: "#0F172A", borderRadius: 8, cursor: "pointer" };
   return (
-    <div className={`h-screen w-full bg-slate-950 text-slate-100 font-sans flex flex-col overflow-hidden ${theme === "light" ? "theme-light" : ""}`}>
+    <>
       <style>{`
         .bg-slate-950 { background-color: #060D1A !important; }
         .bg-slate-900 { background-color: #0E1E35 !important; }
@@ -1039,23 +1215,7 @@ export default function EIIEditor() {
         .text-rose-300, .text-rose-400 { color: #EF4444 !important; }
         .bg-rose-700, .hover\\:bg-rose-700:hover { background-color: #EF4444 !important; }
       `}</style>
-      <TopBar
-        taskName={loadedTask?.name}
-        pill={stats && stats.quadrant ? { text: `${QUADRANT_LABEL[stats.quadrant]}${stats.eii !== null ? " · " + stats.eii.toFixed(0) + " m²/jug" : ""}`, bg: QUADRANT_COLOR[stats.quadrant] + "26", fg: QUADRANT_COLOR[stats.quadrant], dot: QUADRANT_COLOR[stats.quadrant] } : null}
-        libCount={library.length}
-        onLibrary={() => setShowLibrary(true)}
-        onExportPNG={() => exportPNG(exportIncludeData)}
-        exportIncludeData={exportIncludeData} setExportIncludeData={setExportIncludeData}
-        dataOpen={dataOpen} onToggleData={() => setDataOpen((v) => !v)}
-        saveOpen={showSaveForm} onSave={() => setShowSaveForm((v) => !v)}
-        onLegend={() => setShowInfo((v) => !v)}
-        userName={authedUser?.name} isAdmin={!!authedUser?.isAdmin}
-        onUsers={() => setShowUserAdmin(true)}
-        theme={theme} onToggleTheme={toggleTheme}
-        onSettings={() => setShowSettings((v) => !v)}
-        onLogout={() => setAuthedUser(null)}
-        zoomActive={!!zoomedZone} onExitZoom={() => setZoomedZoneId(null)}
-      />
+      <div style={{ position: "fixed", left: 0, right: 0, top: 60, zIndex: 60 }}>
       {showSaveForm && (
         <div className="shrink-0 px-3 py-2 bg-slate-900/80 border-b border-slate-800 flex flex-wrap items-center gap-2 text-xs">
           {loadedTask && (
@@ -1104,6 +1264,15 @@ export default function EIIEditor() {
           <button onClick={() => setEditingPlayerPosId(null)} className="text-slate-400 hover:text-slate-200 ml-1">✕</button>
         </div>
       )}
+      {showSettings && (
+        <div className="shrink-0 px-3 py-2 bg-slate-900/80 border-b border-slate-800 flex flex-wrap items-center gap-4 text-xs">
+          <span className="text-slate-500">Recorrido lineal mínimo (lado corto):</span>
+          <label className="flex items-center gap-1.5">HSR≥<input type="number" value={thresholds.minDistHSR} onChange={(e) => setThresholds((t) => ({ ...t, minDistHSR: Number(e.target.value) }))} className="w-14 bg-slate-800 border border-slate-700 rounded px-1.5 py-0.5 font-mono" /> m</label>
+          <label className="flex items-center gap-1.5">Sprint≥<input type="number" value={thresholds.minDistSprint} onChange={(e) => setThresholds((t) => ({ ...t, minDistSprint: Number(e.target.value) }))} className="w-14 bg-slate-800 border border-slate-700 rounded px-1.5 py-0.5 font-mono" /> m</label>
+          <label className="flex items-center gap-1.5">Vel.máx≥<input type="number" value={thresholds.minDistVelMax} onChange={(e) => setThresholds((t) => ({ ...t, minDistVelMax: Number(e.target.value) }))} className="w-14 bg-slate-800 border border-slate-700 rounded px-1.5 py-0.5 font-mono" /> m</label>
+        </div>
+      )}
+      </div>
       {gifExport && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => { if (!("progress" in gifExport)) closeGif(); }}>
           <div className="bg-slate-900 rounded-lg border border-slate-700 max-w-full max-h-full flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
@@ -1143,47 +1312,6 @@ export default function EIIEditor() {
           </div>
         );
       })()}
-      {activeMarker && (
-        <div className="shrink-0 px-3 py-2 bg-slate-900/80 border-b border-slate-800 flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-slate-400">Marca — Ancho (m):</span>
-          <input
-            type="number" step="0.5" min="0.3" value={markerDimDraft.w}
-            onChange={(e) => setMarkerDimDraft((d) => ({ ...d, w: e.target.value }))}
-            onBlur={() => commitMarkerDim("w")}
-            onKeyDown={(e) => { if (e.key === "Enter") { commitMarkerDim("w"); e.target.blur(); } }}
-            className="w-16 bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-slate-100"
-          />
-          <span className="text-slate-400">Alto (m):</span>
-          <input
-            type="number" step="0.5" min="0.3" value={markerDimDraft.h}
-            onChange={(e) => setMarkerDimDraft((d) => ({ ...d, h: e.target.value }))}
-            onBlur={() => commitMarkerDim("h")}
-            onKeyDown={(e) => { if (e.key === "Enter") { commitMarkerDim("h"); e.target.blur(); } }}
-            className="w-16 bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-slate-100"
-          />
-          <span className="text-slate-400 ml-1">Color:</span>
-          <div className="flex items-center gap-1">
-            {COLOR_PALETTE.map((c) => (
-              <button
-                key={c}
-                onClick={() => setMarkers((ms) => ms.map((m) => (m.id === activeMarker.id ? { ...m, color: c } : m)))}
-                title="Color de la marca"
-                className="w-5 h-5 rounded-full"
-                style={{ background: c, outline: (activeMarker.color || "#f97316") === c ? "2px solid #34d399" : "1px solid #475569", outlineOffset: 1 }}
-              />
-            ))}
-          </div>
-          <label className="flex items-center gap-1.5 text-slate-400 select-none ml-2">
-            <input type="checkbox" checked={!!activeMarker.countsData} onChange={toggleMarkerCountsData} />
-            Contar datos (EII) de esta subzona
-          </label>
-          {activeMarkerStats && (
-            <span className="text-emerald-400 font-mono text-[11px]">
-              {activeMarkerStats.eii !== null ? `${activeMarkerStats.eii.toFixed(1)} m²/jug` : "—"} · {activeMarkerStats.quadrant ? QUADRANT_LABEL[activeMarkerStats.quadrant] : "sin jug."}
-            </span>
-          )}
-        </div>
-      )}
       {pngUrl && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => setPngUrl(null)}>
           <div className="bg-slate-900 rounded-lg border border-slate-700 max-w-full max-h-full flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
@@ -1215,256 +1343,96 @@ export default function EIIEditor() {
           </div>
         </div>
       )}
-      {showInfo && (
-        <div className="shrink-0 px-3 py-3 bg-slate-900/80 border-b border-slate-800">
-          <div className="flex flex-wrap items-start gap-5">
-            <div className="shrink-0">
-              <div className="text-center text-[10px] text-slate-300 font-medium mb-1">Jugadores por equipo</div>
-              <div className="grid border border-slate-700 rounded overflow-hidden text-[10px]" style={{ gridTemplateColumns: "62px 88px 88px" }}>
-                <div className="bg-slate-800/60" />
-                <div className="bg-slate-800/60 text-slate-300 text-center py-1 border-l border-slate-700 font-medium">Pocos<br />(1-4)</div>
-                <div className="bg-slate-800/60 text-slate-300 text-center py-1 border-l border-slate-700 font-medium">Muchos<br />(5-10)</div>
-                <div className="bg-slate-800/60 text-slate-300 text-center py-1 border-t border-slate-700 font-medium flex items-center justify-center leading-tight">&lt;100<br />m²</div>
-                <div className="text-white text-center py-2.5 border-t border-l border-slate-700 font-semibold" style={{ background: QUADRANT_COLOR.fuerza }}>Fuerza</div>
-                <div className="text-white text-center py-2.5 border-t border-l border-slate-700 font-semibold" style={{ background: QUADRANT_COLOR.recuperatorio }}>Recuper.</div>
-                <div className="bg-slate-800/60 text-slate-300 text-center py-1 border-t border-slate-700 font-medium flex items-center justify-center leading-tight">≥100<br />m²</div>
-                <div className="text-white text-center py-2.5 border-t border-l border-slate-700 font-semibold" style={{ background: QUADRANT_COLOR.resistencia }}>Resist.</div>
-                <div className="text-white text-center py-2.5 border-t border-l border-slate-700 font-semibold" style={{ background: QUADRANT_COLOR.velocidad }}>Veloc.</div>
-              </div>
-              <div className="text-center text-[9px] text-slate-500 mt-1">↑ EII (espacio por jugador)</div>
+      {showLibrary && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => setShowLibrary(false)}>
+          <div className="bg-slate-900 rounded-lg border border-slate-700 w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
+              <span className="text-sm font-semibold text-emerald-400">Biblioteca de tareas</span>
+              <button onClick={() => setShowLibrary(false)} className="text-slate-400 hover:text-slate-200">✕</button>
             </div>
-            <div className="flex-1 min-w-[260px] text-[11px] text-slate-400 leading-relaxed">
-              <p>
-                <b className="text-slate-300">"Jugadores"</b> cuenta el equipo más numeroso dentro de la zona, no el total. Ejemplo: 3 amarillos + 3 azules + 1 comodín = 7 en la zona, pero para la tabla cuenta como <b className="text-slate-300">3</b>.
-              </p>
-              <p className="mt-1.5">
-                <b className="text-slate-300">Fuerza</b> → Acel./Decel. &nbsp;·&nbsp; <b className="text-slate-300">Resistencia</b> → Distancia total &nbsp;·&nbsp; <b className="text-slate-300">Velocidad</b> → HSR/Sprint/Vel.máx (si el espacio lo permite) &nbsp;·&nbsp; <b className="text-slate-300">Recuperatorio</b> → ninguna dominante.
-              </p>
-              <p className="mt-1.5 text-slate-500">Tabla 4.2, Castellano &amp; Casamichana (2016), pág. 139. El filtro de forma (lado más corto) es modificable en ⚙️.</p>
+            <div className="px-4 py-2.5 border-b border-slate-800 flex flex-wrap items-center gap-3 text-xs">
+              <label className="flex items-center gap-1.5">
+                <span className="text-slate-400">Demanda</span>
+                <select value={libFilter.demand} onChange={(e) => setLibFilter((f) => ({ ...f, demand: e.target.value }))} className="bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-slate-100">
+                  <option value="all">Todas</option>
+                  <option value="fuerza">Fuerza</option>
+                  <option value="resistencia">Resistencia</option>
+                  <option value="velocidad">Velocidad</option>
+                  <option value="recuperatorio">Recuperatorio</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-1.5">
+                <span className="text-slate-400">Jug/equipo ≥</span>
+                <input type="number" value={libFilter.minPlayers} onChange={(e) => setLibFilter((f) => ({ ...f, minPlayers: e.target.value }))} className="w-14 bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+              </label>
+              <label className="flex items-center gap-1.5">
+                <span className="text-slate-400">≤</span>
+                <input type="number" value={libFilter.maxPlayers} onChange={(e) => setLibFilter((f) => ({ ...f, maxPlayers: e.target.value }))} className="w-14 bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+              </label>
+              {libError && <span className="text-rose-400 text-[10px] ml-auto">{libError}</span>}
             </div>
-          </div>
-        </div>
-      )}
-      {showSettings && (
-        <div className="shrink-0 px-3 py-2 bg-slate-900/80 border-b border-slate-800 flex flex-wrap items-center gap-4 text-xs">
-          <span className="text-slate-500">Recorrido lineal mínimo (lado corto):</span>
-          <label className="flex items-center gap-1.5">HSR≥<input type="number" value={thresholds.minDistHSR} onChange={(e) => setThresholds((t) => ({ ...t, minDistHSR: Number(e.target.value) }))} className="w-14 bg-slate-800 border border-slate-700 rounded px-1.5 py-0.5 font-mono" /> m</label>
-          <label className="flex items-center gap-1.5">Sprint≥<input type="number" value={thresholds.minDistSprint} onChange={(e) => setThresholds((t) => ({ ...t, minDistSprint: Number(e.target.value) }))} className="w-14 bg-slate-800 border border-slate-700 rounded px-1.5 py-0.5 font-mono" /> m</label>
-          <label className="flex items-center gap-1.5">Vel.máx≥<input type="number" value={thresholds.minDistVelMax} onChange={(e) => setThresholds((t) => ({ ...t, minDistVelMax: Number(e.target.value) }))} className="w-14 bg-slate-800 border border-slate-700 rounded px-1.5 py-0.5 font-mono" /> m</label>
-        </div>
-      )}
-      <div className="flex-1 flex min-h-0">
-        <SideRail
-          items={[
-            { key: "sel", label: "Seleccionar", icon: <IcCursor />, active: !drawTool && !drawing && !openPanel, onClick: () => { setDrawTool(null); setDrawing(false); setOpenPanel(null); } },
-            { key: "herramientas", label: "Dibujar", icon: <IcPencil />, active: openPanel === "herramientas" || !!drawTool, onClick: () => togglePanel("herramientas") },
-            { key: "zonas", label: "Zonas", icon: <IcDashed />, active: openPanel === "zonas" || drawing, onClick: () => togglePanel("zonas") },
-            { key: "equipos", label: "Equipos", icon: <IcUsers />, active: openPanel === "equipos", onClick: () => togglePanel("equipos") },
-            { key: "material", label: "Material", icon: <IcBall />, active: openPanel === "material", onClick: () => togglePanel("material") },
-          ]}
-          onReset={reset} resetIcon={<IcRotate />}
-        />
-        <div className="flex-1 min-w-0 min-h-0 relative">
-          <div className="absolute left-3 top-3 right-3 z-20 flex flex-col gap-2 items-start pointer-events-none">
-          {openPanel === "herramientas" && (
-            <div className="flex flex-wrap items-center gap-1.5 p-2.5 rounded-2xl border border-slate-700 bg-slate-900/80 shadow-xl max-w-full pointer-events-auto">
-              <button
-                onClick={() => setDrawTool(null)}
-                title="Seleccionar / mover"
-                className={`${iconBtn} ${drawTool === null ? iconBtnOn : iconBtnOff}`}
-              >
-                <MousePointer2 size={16} /> Seleccionar
-              </button>
-              <button
-                onClick={() => { setZoomedZoneId(null); setViewMode((v) => (v === "full" ? "half" : v === "half" ? "blank" : "full")); }}
-                title={viewMode === "full" ? "Vista: campo completo (toca para 1/2 campo)" : viewMode === "half" ? "Vista: 1/2 campo girado (toca para sin líneas)" : "Vista: solo césped (toca para campo completo)"}
-                className={`${iconBtn} ${viewMode !== "full" ? iconBtnOn : iconBtnOff}`}
-              >
-                {viewMode === "full" ? <Rows2 size={16} /> : viewMode === "half" ? <Columns2 size={16} /> : <Square size={16} />}
-                {viewMode === "full" ? "Campo completo" : viewMode === "half" ? "1/2 campo" : "Solo césped"}
-              </button>
-              <div className="w-px h-8 bg-slate-800 mx-0.5" />
-              <button
-                onClick={() => setDrawTool("line")}
-                title="Línea"
-                className={`${iconBtn} ${drawTool === "line" ? iconBtnOn : iconBtnOff}`}
-              >
-                <Minus size={16} /> Línea
-              </button>
-              <button
-                onClick={() => setDrawTool("arrow")}
-                title="Flecha"
-                className={`${iconBtn} ${drawTool === "arrow" ? iconBtnOn : iconBtnOff}`}
-              >
-                <ArrowRight size={16} /> Flecha
-              </button>
-              <button
-                onClick={() => setDrawTool("zigzag")}
-                title="Flecha en zigzag"
-                className={`${iconBtn} ${drawTool === "zigzag" ? iconBtnOn : iconBtnOff}`}
-              >
-                <Zap size={16} /> Zigzag
-              </button>
-              <button
-                onClick={() => setDrawTool("marker")}
-                title="Marcar zona (solo visual)"
-                className={`${iconBtn} ${drawTool === "marker" ? iconBtnOn : iconBtnOff}`}
-              >
-                <Shapes size={16} /> Marcar zona
-              </button>
-              <button
-                onClick={() => setDrawTool("text")}
-                title="Añadir texto"
-                className={`${iconBtn} ${drawTool === "text" ? iconBtnOn : iconBtnOff}`}
-              >
-                <span className="text-sm font-bold leading-none">T</span> Texto
-              </button>
-              {(drawTool === "line" || drawTool === "arrow" || drawTool === "zigzag") && (
-                <>
-                  <div className="w-px h-8 bg-slate-800 mx-0.5" />
-                  <button
-                    onClick={() => setLineStyle("solid")}
-                    title="Continua"
-                    className={`w-9 h-9 rounded-md border flex items-center justify-center text-[10px] ${lineStyle === "solid" ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}
-                  >
-                    ──
-                  </button>
-                  <button
-                    onClick={() => setLineStyle("dashed")}
-                    title="Discontinua"
-                    className={`w-9 h-9 rounded-md border flex items-center justify-center text-[10px] ${lineStyle === "dashed" ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}
-                  >
-                    ┄┄
-                  </button>
-                  {(drawTool === "line" || drawTool === "arrow") && (
-                    <button
-                      onClick={() => setLineCurve((c) => !c)}
-                      title={lineCurve ? "Curva (toca para recta)" : "Recta (toca para curva)"}
-                      className={`w-9 h-9 rounded-md border flex items-center justify-center text-[12px] ${lineCurve ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}
-                    >
-                      ⌒
-                    </button>
-                  )}
-                </>
+            <div className="overflow-y-auto flex-1 p-3 space-y-2">
+              {!libraryLoaded && !libraryLoadError && <p className="text-xs text-slate-500 text-center py-6">Cargando biblioteca…</p>}
+              {libraryLoadError && (
+                <div className="text-xs text-center py-6">
+                  <p className="text-rose-400 mb-2">No se pudo cargar la biblioteca desde el servidor.</p>
+                  <p className="text-slate-500 mb-3">No se muestra como vacía a propósito: guardar ahora podría borrar tareas que sí existen. Reintenta antes de guardar o borrar nada.</p>
+                  <button onClick={reloadLibrary} className="px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-medium">Reintentar</button>
+                </div>
               )}
-              {drawTool === "marker" && (
-                <>
-                  <div className="w-px h-8 bg-slate-800 mx-0.5" />
-                  <button onClick={() => setMarkerShape("rect")} title="Rectángulo" className={`w-9 h-9 rounded-md border flex items-center justify-center ${markerShape === "rect" ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}>▭</button>
-                  <button onClick={() => setMarkerShape("circle")} title="Círculo" className={`w-9 h-9 rounded-md border flex items-center justify-center ${markerShape === "circle" ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}>◯</button>
-                  <button onClick={() => setMarkerShape("triangle")} title="Triángulo" className={`w-9 h-9 rounded-md border flex items-center justify-center ${markerShape === "triangle" ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}>△</button>
-                  <button onClick={() => setMarkerShape("rhombus")} title="Rombo" className={`w-9 h-9 rounded-md border flex items-center justify-center ${markerShape === "rhombus" ? "bg-slate-700 border-slate-500 text-white" : "bg-slate-900 border-slate-700 text-slate-400"}`}>◇</button>
-                </>
+              {libraryLoaded && filteredLibrary.length === 0 && (
+                <p className="text-xs text-slate-500 text-center py-6">
+                  {library.length === 0 ? "Todavía no has guardado ninguna tarea." : "Ninguna tarea coincide con estos filtros."}
+                </p>
               )}
-              {(drawTool === "line" || drawTool === "arrow" || drawTool === "zigzag" || drawTool === "marker" || drawTool === "text") && (
-                <>
-                  <div className="w-px h-8 bg-slate-800 mx-0.5" />
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {COLOR_PALETTE.map((c) => (
-                      <button
-                        key={c}
-                        onClick={() => setDrawColor(c)}
-                        title={c}
-                        className="w-5 h-5 rounded-full"
-                        style={{ background: c, outline: drawColor === c ? "2px solid #34d399" : "1px solid #475569", outlineOffset: 2 }}
-                      />
-                    ))}
+              {filteredLibrary.map((t) => (
+                <div key={t.id} className="rounded-lg border border-slate-800 bg-slate-800/40 p-3 flex items-center gap-3">
+                  <div className="flex-1 min-w-0">
+                    {renamingTaskId === t.id ? (
+                      <div className="flex items-center gap-1.5 mb-1">
+                        <input
+                          autoFocus value={renameDraft}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === "Enter") { renameTask(t.id, renameDraft); setRenamingTaskId(null); } }}
+                          className="flex-1 bg-slate-900 border border-slate-600 rounded px-2 py-1 text-sm text-slate-100"
+                        />
+                        <button onClick={() => { renameTask(t.id, renameDraft); setRenamingTaskId(null); }} className="text-emerald-400 text-xs font-medium shrink-0">Guardar</button>
+                        <button onClick={() => setRenamingTaskId(null)} className="text-slate-500 text-xs shrink-0">Cancelar</button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        <div className="text-sm font-medium text-slate-100 truncate">{t.name}</div>
+                        <button onClick={() => { setRenamingTaskId(t.id); setRenameDraft(t.name); }} className="text-slate-500 hover:text-slate-300 shrink-0 text-xs">✎</button>
+                      </div>
+                    )}
+                    <div className="text-[10px] text-slate-500 mt-0.5">
+                      {new Date(t.savedAt).toLocaleDateString("es-ES")} · {t.summary.zoneCount} zona{t.summary.zoneCount !== 1 ? "s" : ""} · {t.summary.dims.join(", ") || "—"} · {t.summary.playerTotal} jugadores
+                    </div>
+                    <div className="flex flex-wrap gap-1 mt-1.5">
+                      {t.summary.demands.length === 0 && <span className="text-[10px] text-slate-600">Sin demanda calculada</span>}
+                      {t.summary.demands.map((d) => (
+                        <span key={d} className="text-[10px] px-1.5 py-0.5 rounded text-white" style={{ background: QUADRANT_COLOR[d] }}>{QUADRANT_LABEL[d]}</span>
+                      ))}
+                    </div>
                   </div>
-                </>
-              )}
-            </div>
-          )}
-          {openPanel === "zonas" && (
-            <div className="flex flex-wrap items-center gap-1.5 p-2.5 rounded-2xl border border-slate-700 bg-slate-900/80 shadow-xl max-w-full pointer-events-auto">
-              <button onClick={() => setDrawing((d) => !d)} className={`${iconBtn} ${drawing ? iconBtnOn : iconBtnOff}`}>
-                <Square size={16} /> Manual
-              </button>
-              <button onClick={addFullFieldZone} className={`${iconBtn} ${iconBtnOff}`}>
-                <Rows2 size={16} /> Campo completo
-              </button>
-              <button onClick={addHalfFieldZone} className={`${iconBtn} ${iconBtnOff}`}>
-                <Columns2 size={16} /> 1/2 campo
-              </button>
-              <button onClick={duplicateZone} disabled={!selectedZone} className={`${iconBtn} ${iconBtnOff} disabled:opacity-30`}>
-                <Copy size={16} /> Duplicar
-              </button>
-            </div>
-          )}
-          {openPanel === "equipos" && (
-            <div className="flex flex-wrap items-center gap-1.5 p-2.5 rounded-2xl border border-slate-700 bg-slate-900/80 shadow-xl max-w-full pointer-events-auto">
-              {TEAMS.map((t) => (
-                <button key={t.key} onClick={() => addPlayer(t.key)} className={`${iconBtn} ${iconBtnOff}`}>
-                  <Circle size={16} fill={t.color} stroke={t.color} /> {t.label}
-                </button>
+                  <button onClick={() => loadTask(t)} className="px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium shrink-0">Cargar</button>
+                  <button onClick={() => deleteTask(t.id)} className="px-2 py-1.5 rounded-md bg-slate-700 hover:bg-rose-700 text-slate-200 text-xs shrink-0">✕</button>
+                </div>
               ))}
-              <button onClick={() => addPlayer("comodin")} className={`${iconBtn} ${iconBtnOff}`}>
-                <Circle size={16} fill={COMODIN_COLOR} stroke="#94a3b8" /> Comodín
-              </button>
-              <button onClick={addGoalkeeper} className={`${iconBtn} ${iconBtnOff}`} title="No cuenta como jugador en el cálculo de EII">
-                <Circle size={16} fill="#7c3aed" stroke="#f8fafc" /> Portero
-              </button>
-              <div className="w-full flex flex-wrap items-center gap-1.5 pt-1.5 mt-0.5 border-t border-slate-800 text-[11px]">
-                <span className="text-slate-400">Ficha:</span>
-                <button onClick={() => setTokenStyle("circle")} className={`px-2 py-1 rounded-md border ${tokenStyle === "circle" ? "bg-emerald-600 border-emerald-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300"}`}>Círculo</button>
-                <button onClick={() => setTokenStyle("jersey")} className={`px-2 py-1 rounded-md border ${tokenStyle === "jersey" ? "bg-emerald-600 border-emerald-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300"}`}>Camiseta</button>
-                <span className="text-slate-400 ml-2">Posición:</span>
-                {POSITIONS.map((pp) => (
-                  <button key={pp} onClick={() => setNewPos((cur) => (cur === pp ? "" : pp))} className={`px-2 py-1 rounded-md border font-semibold ${newPos === pp ? "bg-emerald-600 border-emerald-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500"}`}>{pp}</button>
-                ))}
-                <span className="text-slate-400 ml-2">Rol:</span>
-                <button onClick={() => setNewRole("poseedor")} className={`px-2 py-1 rounded-md border ${newRole === "poseedor" ? "bg-emerald-600 border-emerald-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300"}`}>Ataque</button>
-                <button onClick={() => setNewRole("defensor")} className={`px-2 py-1 rounded-md border ${newRole === "defensor" ? "bg-rose-600 border-rose-500 text-white" : "bg-slate-900 border-slate-700 text-slate-300"}`}>Defensa</button>
-                <span className="text-slate-500">· El comodín siempre ataca. Se aplica al pulsar un equipo.</span>
-              </div>
             </div>
-          )}
-          {drawTool && drawTool !== "text" && (
-            <div className="px-3 py-1 rounded-full bg-slate-900/80 border border-slate-700 shadow text-[11px] pointer-events-auto text-emerald-300/80">
-              {{ line: "Línea", arrow: "Flecha", zigzag: "Zigzag", marker: "Marca" }[drawTool] || "Dibujo"} · traza también dentro de zonas y subzonas
-            </div>
-          )}
-          {openPanel === "material" && (
-            <div className="flex flex-wrap items-center gap-1.5 p-2.5 rounded-2xl border border-slate-700 bg-slate-900/80 shadow-xl max-w-full pointer-events-auto">
-              <button onClick={addBall} className={`${iconBtn} ${iconBtnOff}`}>
-                <Disc size={16} /> Balón
-              </button>
-              <button onClick={() => addMaterial("cone")} className={`${iconBtn} ${iconBtnOff}`}>
-                <span style={{ color: materialColor, fontSize: 16, lineHeight: "16px" }}>▲</span> Cono
-              </button>
-              <button onClick={() => addMaterial("pole")} className={`${iconBtn} ${iconBtnOff}`}>
-                <span style={{ color: materialColor, fontSize: 16, lineHeight: "16px" }}>┃</span> Pica
-              </button>
-              <div
-                className="flex items-center gap-1.5 flex-wrap"
-                title={activeObj?.kind === "material" ? "Color del cono/pica seleccionado" : "Color para el próximo cono/pica"}
-              >
-                {COLOR_PALETTE.map((c) => (
-                  <button
-                    key={c}
-                    onClick={() => pickMaterialColor(c)}
-                    title={c}
-                    className="w-5 h-5 rounded-full shrink-0"
-                    style={{ background: c, outline: materialColor === c ? "2px solid #34d399" : "1px solid #475569", outlineOffset: 1 }}
-                  />
-                ))}
-              </div>
-              <div className="w-px h-8 bg-slate-800 mx-0.5" />
-              <button onClick={addMiniGoal} className={`${iconBtn} ${iconBtnOff}`}>
-                <RectangleHorizontal size={14} /> Mini portería
-              </button>
-              <button onClick={() => addMaterial("biggoal")} className={`${iconBtn} ${iconBtnOff}`}>
-                <RectangleHorizontal size={20} /> Portería grande
-              </button>
-            </div>
-          )}
           </div>
-          <div className="absolute inset-0 overflow-hidden" style={{ background: "#1c2a1f" }}>
+        </div>
+      )}
+      {showUserAdmin && <UserAdminModal {...auth} />}
+      <SketchShell v={sv} slot={{ field: (
+        <div style={{ flex: "1 1 0", minHeight: 0, position: "relative", display: "flex", alignItems: "center", justifyContent: "center", containerType: "size", background: "#E9ECE6" }}>
+          <div style={{ position: "relative", touchAction: "none", containerType: "size", width: `min(100cqw,calc(100cqh*${fieldAR}))`, aspectRatio: String(fieldAR) }}>
             <svg
               ref={svgRef}
               viewBox={zoomVB ? `${zoomVB.x} ${zoomVB.y} ${zoomVB.w} ${zoomVB.h}` : halfMode ? `0 0 ${halfDispW} ${halfDispH}` : `${vbX} ${vbY} ${vbW} ${vbH}`}
               preserveAspectRatio="xMidYMid meet"
-              className="w-full h-full block cursor-crosshair"
-              style={{ touchAction: "none", pointerEvents: anim.playing ? "none" : undefined }}
+              className="cursor-crosshair"
+              style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", touchAction: "none", pointerEvents: anim.playing ? "none" : undefined }}
               onPointerDown={startCreate}
             >
               <defs>
@@ -1532,42 +1500,15 @@ export default function EIIEditor() {
                 </filter>
               </defs>
               <g transform={!zoomVB && halfMode ? halfTransform : undefined}>
-                <rect x={-MARGIN} y={-MARGIN} width={VB_W + 2 * MARGIN} height={VB_H + 2 * MARGIN} fill="#1c2a1f" />
-                <text x={-MARGIN + 6} y={-MARGIN + 16} fontSize="11" fill="#4b6350" fontFamily="ui-monospace, monospace">Espacio externo</text>
-                {Array.from({ length: 10 }).map((_, i) => (
-                  <rect key={i} x={(PITCH_W_M / 10) * i * SCALE} y={0} width={(PITCH_W_M / 10) * SCALE} height={VB_H} fill={i % 2 === 0 ? "url(#stripeA)" : "url(#stripeB)"} />
-                ))}
-                <rect x={0} y={0} width={VB_W} height={VB_H} filter="url(#grassGrain)" pointerEvents="none" />
-                <rect x={0} y={0} width={VB_W} height={VB_H} fill="url(#pitchVignette)" pointerEvents="none" />
-                {viewMode !== "blank" && (
-                  <>
-                    <g stroke="#e8f5e9" strokeWidth={3} fill="none" opacity={0.85}>
-                      <rect x={4} y={4} width={VB_W - 8} height={VB_H - 8} />
-                      <line x1={VB_W / 2} y1={4} x2={VB_W / 2} y2={VB_H - 4} />
-                      <circle cx={VB_W / 2} cy={VB_H / 2} r={91} />
-                      <rect x={4} y={VB_H / 2 - 200} width={165} height={400} />
-                      <rect x={4} y={VB_H / 2 - 92} width={55} height={184} />
-                      <rect x={VB_W - 169} y={VB_H / 2 - 200} width={165} height={400} />
-                      <rect x={VB_W - 59} y={VB_H / 2 - 92} width={55} height={184} />
-                    </g>
-                    {[0, VB_W].map((goalX) => {
-                      const depth = 22;
-                      const gw = 36.6;
-                      const dir = goalX === 0 ? -1 : 1;
-                      return (
-                        <g key={goalX}>
-                          <rect x={goalX + (dir < 0 ? -depth : 0)} y={VB_H / 2 - gw} width={depth} height={gw * 2} fill="url(#netPattern)" opacity={0.7} />
-                          <rect x={goalX + (dir < 0 ? -depth : 0)} y={VB_H / 2 - gw} width={depth} height={gw * 2} fill="none" stroke="url(#postGrad)" strokeWidth={2.5} filter="url(#softShadow)" />
-                        </g>
-                      );
-                    })}
-                  </>
-                )}
+                <g transform="translate(-30 -30)">
+                  <g dangerouslySetInnerHTML={{ __html: PITCH_BASE_SVG }} />
+                  {viewMode !== "blank" && <g dangerouslySetInnerHTML={{ __html: PITCH_LINES_SVG }} />}
+                </g>
                 {zones.map((z) => {
                   const zStats = computeStats(z, players, thresholds);
-                  const color = zStats.quadrant ? QUADRANT_COLOR[zStats.quadrant] : "#94a3b8";
+                  const zc = ({ resistencia: ["#EF4444", "#FCA5A5"], fuerza: ["#8B5CF6", "#C4B5FD"], velocidad: ["#3B82F6", "#93C5FD"], recuperatorio: ["#10B981", "#6EE7B7"] })[zStats.quadrant] || ["#94A3B8", "#E2E8F0"];
                   const isSel = z.id === selectedZoneId;
-                  const labelText = `${(z.w / SCALE).toFixed(1)}×${(z.h / SCALE).toFixed(1)} m · EII ${zStats.eii !== null ? zStats.eii.toFixed(0) : "–"} · ${zStats.quadrant ? QUADRANT_LABEL[zStats.quadrant] : "sin jug."}`;
+                  const labelText = `${String(+(z.w / SCALE).toFixed(1)).replace(".", ",")}×${String(+(z.h / SCALE).toFixed(1)).replace(".", ",")} m · EII ${zStats.eii !== null ? Math.round(zStats.eii) : "–"} · ${({ resistencia: "Resistencia", fuerza: "Fuerza", velocidad: "Velocidad", recuperatorio: "Recuperación" })[zStats.quadrant] || "Sin jugadores"}`;
                   const pillH = 26;
                   const pillW = labelText.length * 6.3 + 30;
                   const above = z.y - 23 - 14 >= 4;
@@ -1578,9 +1519,9 @@ export default function EIIEditor() {
                   return (
                     <g key={z.id}>
                       <rect
-                        x={z.x} y={z.y} width={z.w} height={z.h} rx={2}
-                        fill={color} fillOpacity={0.22}
-                        stroke={color} strokeWidth={3.5} strokeDasharray="6 9" strokeLinecap="round"
+                        x={z.x} y={z.y} width={z.w} height={z.h}
+                        fill={zc[0]} fillOpacity={0.4}
+                        stroke={zc[1]} strokeWidth={3} strokeDasharray="10 7"
                         onPointerDown={drawTool || drawing ? undefined : startMoveZone(z)}
                         style={{ cursor: drawTool ? "crosshair" : drawing ? "crosshair" : "move" }}
                       />
@@ -1817,274 +1758,16 @@ export default function EIIEditor() {
               </g>
             </svg>
           </div>
-          {anim.on && (
-            <div className="absolute left-3 right-3 bottom-3 z-20 rounded-2xl border border-slate-700 bg-slate-900/80 shadow-xl">
-              <AnimationBar anim={anim} onExportGif={exportGif} />
-            </div>
-          )}
         </div>
-        {dataOpen && (
-        <aside className="w-72 shrink-0 border-l border-slate-800 bg-slate-900 flex flex-col z-30">
-          {!effectiveSource ? (
-            <div className="p-4 flex-1 flex items-center justify-center text-center">
-              <p className="text-xs text-slate-500">Toca una zona del campo,<br />o crea una con "Manual" / "Campo completo" / "1/2 campo".</p>
-            </div>
-          ) : (
-            <>
-              <div className="shrink-0 p-3 border-b border-slate-800 flex items-center justify-between">
-                <span className="text-[10px] uppercase tracking-widest text-slate-500">Demanda {effectiveSource === "marker" && "(subzona)"}</span>
-                <span className="text-sm font-bold px-2.5 py-1 rounded-md text-white" style={{ background: dStats.quadrant ? QUADRANT_COLOR[dStats.quadrant] : "#475569" }}>
-                  {dStats.quadrant ? QUADRANT_LABEL[dStats.quadrant] : "—"}
-                </span>
-              </div>
-              {dualDataAvailable && (
-                <div className="shrink-0 flex gap-1 px-3 py-2 border-b border-slate-800">
-                  <button onClick={() => setSidebarSource("zone")} className={`flex-1 text-[11px] font-medium py-1 rounded ${sidebarSource === "zone" ? "bg-emerald-600 text-white" : "bg-slate-800 text-slate-400"}`}>Espacio principal</button>
-                  <button onClick={() => setSidebarSource("marker")} className={`flex-1 text-[11px] font-medium py-1 rounded ${sidebarSource === "marker" ? "bg-emerald-600 text-white" : "bg-slate-800 text-slate-400"}`}>Subzona</button>
-                </div>
-              )}
-              <div className="shrink-0 flex border-b border-slate-800">
-                <button
-                  onClick={() => setSidebarTab("datos")}
-                  className={`flex-1 text-xs font-medium py-2 ${sidebarTab === "datos" ? "text-emerald-400 border-b-2 border-emerald-400 -mb-px" : "text-slate-500"}`}
-                >
-                  Datos
-                </button>
-                <button
-                  onClick={() => setSidebarTab("dosis")}
-                  className={`flex-1 text-xs font-medium py-2 ${sidebarTab === "dosis" ? "text-emerald-400 border-b-2 border-emerald-400 -mb-px" : "text-slate-500"}`}
-                >
-                  Tiempos
-                </button>
-              </div>
-              <div className="p-3 flex-1 min-h-0">
-                {sidebarTab === "datos" && (() => {
-                  const dObj = effectiveSource === "marker" ? activeMarker : selectedZone;
-                  return (
-                  <div className="space-y-3">
-                    {effectiveSource === "zone" && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="text-[10px] text-slate-400 flex flex-col gap-0.5">
-                        Ancho (m)
-                        <input
-                          type="number" step="0.5" min="3"
-                          value={dimDraft.w}
-                          onChange={(e) => setDimDraft((d) => ({ ...d, w: e.target.value }))}
-                          onBlur={() => commitDim("w")}
-                          onKeyDown={(e) => { if (e.key === "Enter") { commitDim("w"); e.target.blur(); } }}
-                          className="w-full bg-slate-800 border border-slate-700 rounded px-1.5 py-1 font-mono text-slate-100 text-xs"
-                        />
-                      </label>
-                      <label className="text-[10px] text-slate-400 flex flex-col gap-0.5">
-                        Alto (m)
-                        <input
-                          type="number" step="0.5" min="3"
-                          value={dimDraft.h}
-                          onChange={(e) => setDimDraft((d) => ({ ...d, h: e.target.value }))}
-                          onBlur={() => commitDim("h")}
-                          onKeyDown={(e) => { if (e.key === "Enter") { commitDim("h"); e.target.blur(); } }}
-                          className="w-full bg-slate-800 border border-slate-700 rounded px-1.5 py-1 font-mono text-slate-100 text-xs"
-                        />
-                      </label>
-                    </div>
-                    )}
-                    <div className="grid grid-cols-2 gap-y-1.5 text-xs border-t border-slate-800 pt-2">
-                      <span className="text-slate-400">Área</span>
-                      <span className="text-right font-mono">{dStats.areaM2.toFixed(0)} m²</span>
-                      <span className="text-slate-400">EII</span>
-                      <span className="text-right font-mono text-emerald-400 font-semibold">{dStats.eii !== null ? `${dStats.eii.toFixed(1)} m²/jug` : "—"}</span>
-                      <span className="text-slate-400">Jug/equipo</span>
-                      <span className="text-right font-mono">{dStats.teamCount || "—"}</span>
-                      <div className="col-span-2">
-                        {(() => {
-                          const rows = [...TEAMS.map((t) => ({ key: t.key, label: t.label })), { key: "comodin", label: "Comodín" }]
-                            .map((t) => {
-                              const ps = dStats.inside.filter((p) => p.team === t.key);
-                              return { ...t, n: ps.length, atk: ps.filter((p) => p.role === "poseedor").length, def: ps.filter((p) => p.role === "defensor").length };
-                            })
-                            .filter((r) => r.n > 0);
-                          if (rows.length === 0) return <span className="text-slate-500">Sin jugadores dentro</span>;
-                          return (
-                            <table className="w-full text-[11px]">
-                              <thead>
-                                <tr className="text-slate-500">
-                                  <th className="text-left font-normal pb-1">Equipo</th>
-                                  <th className="text-right font-normal pb-1">En zona</th>
-                                  <th className="text-right font-normal pb-1" style={{ color: ROLE_RING.poseedor }}>Ataque</th>
-                                  <th className="text-right font-normal pb-1" style={{ color: ROLE_RING.defensor }}>Defensa</th>
-                                </tr>
-                              </thead>
-                              <tbody className="font-mono">
-                                {rows.map((r) => (
-                                  <tr key={r.key}>
-                                    <td className="text-left font-sans"><span style={{ color: TEAM_COLOR[r.key] }}>●</span> {r.label}</td>
-                                    <td className="text-right">{r.n}</td>
-                                    <td className="text-right">{r.atk}</td>
-                                    <td className="text-right">{r.def}</td>
-                                  </tr>
-                                ))}
-                                <tr className="border-t border-slate-700 font-semibold text-slate-100">
-                                  <td className="text-left font-sans">Total</td>
-                                  <td className="text-right">{dStats.inside.length}</td>
-                                  <td className="text-right">{dStats.poseedores}</td>
-                                  <td className="text-right">{dStats.defensores}</td>
-                                </tr>
-                              </tbody>
-                            </table>
-                          );
-                        })()}
-                      </div>
-                      <span className="text-slate-400">Porteros</span>
-                      <span className="text-right font-mono text-[10px] text-slate-400">
-                        {goalkeepers.filter((k) => dObj && k.x >= dObj.x && k.x <= dObj.x + dObj.w && k.y >= dObj.y && k.y <= dObj.y + dObj.h).length}
-                        <span className="text-slate-600"> (no cuentan en el EII)</span>
-                      </span>
-                    </div>
-                    {(dStats.caveatSinInteraccion || dStats.caveatFueraDeTabla) && (
-                      <p className="text-[10px] text-amber-400/90 leading-snug border-t border-slate-800 pt-2">
-                        {dStats.caveatSinInteraccion && "⚠ 1 solo jugador: EII no interpretable. "}
-                        {dStats.caveatFueraDeTabla && "⚠ Fuera de tabla (>10/equipo)."}
-                      </p>
-                    )}
-                    <div className="border-t border-slate-800 pt-2 space-y-1">
-                      {dVariables.map((v) => (
-                        <div key={v.key} className="flex items-center justify-between text-xs px-1.5 py-1 rounded bg-slate-800/50">
-                          <span>{v.label}</span>
-                          <span className="font-mono text-[11px] text-slate-300">{v.tag}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                  );
-                })()}
-                {sidebarTab === "dosis" && dStats.playerBand !== null && (
-                  (() => {
-                    const d = DOSAGE_BY_BAND[dStats.playerBand];
-                    return (
-                      <div className="space-y-3">
-                        <div className="grid grid-cols-2 gap-y-1.5 text-xs">
-                          <span className="text-slate-400">Formato</span>
-                          <span className="text-right font-mono">{d.formato}</span>
-                          <span className="text-slate-400">Series × Rep.</span>
-                          <span className="text-right font-mono">{d.series} × {d.rep}</span>
-                          <span className="text-slate-400">Duración/rep.</span>
-                          <span className="text-right font-mono text-emerald-400 font-semibold">{d.dur}</span>
-                          <span className="text-slate-400">Descanso/rep.</span>
-                          <span className="text-right font-mono">{d.descansoRep}</span>
-                          {d.descansoSerie !== "—" && (
-                            <>
-                              <span className="text-slate-400">Descanso/serie</span>
-                              <span className="text-right font-mono">{d.descansoSerie}</span>
-                            </>
-                          )}
-                        </div>
-                        <p className="text-[10px] text-slate-500 leading-snug border-t border-slate-800 pt-2">
-                          Para no desviarte de "{QUADRANT_LABEL[dStats.quadrant] || "—"}": alargar la duración empuja hacia resistencia; acortar el descanso, también. Tabla 4.3, Castellano &amp; Casamichana (2016), pág. 143.
-                        </p>
-                      </div>
-                    );
-                  })()
-                )}
-                {sidebarTab === "dosis" && dStats.playerBand === null && (
-                  <p className="text-xs text-slate-500">Añade jugadores a la zona para calcular la dosis.</p>
-                )}
-              </div>
-            </>
-          )}
-        </aside>
-        )}
-      </div>
-      <BottomBar
-        view={zoomedZone ? "zone" : viewMode}
-        onView={(k) => {
-          if (k === "zone") { if (selectedZone) setZoomedZoneId(selectedZone.id); return; }
-          setZoomedZoneId(null); setViewMode(k);
-        }}
-        canZone={!!selectedZone}
-        legendOpen={showInfo} onLegend={() => setShowInfo((v) => !v)}
-        animOn={anim.on} onAnim={() => anim.setOn(!anim.on)}
-      />
-      {showLibrary && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => setShowLibrary(false)}>
-          <div className="bg-slate-900 rounded-lg border border-slate-700 w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
-              <span className="text-sm font-semibold text-emerald-400">Biblioteca de tareas</span>
-              <button onClick={() => setShowLibrary(false)} className="text-slate-400 hover:text-slate-200">✕</button>
-            </div>
-            <div className="px-4 py-2.5 border-b border-slate-800 flex flex-wrap items-center gap-3 text-xs">
-              <label className="flex items-center gap-1.5">
-                <span className="text-slate-400">Demanda</span>
-                <select value={libFilter.demand} onChange={(e) => setLibFilter((f) => ({ ...f, demand: e.target.value }))} className="bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-slate-100">
-                  <option value="all">Todas</option>
-                  <option value="fuerza">Fuerza</option>
-                  <option value="resistencia">Resistencia</option>
-                  <option value="velocidad">Velocidad</option>
-                  <option value="recuperatorio">Recuperatorio</option>
-                </select>
-              </label>
-              <label className="flex items-center gap-1.5">
-                <span className="text-slate-400">Jug/equipo ≥</span>
-                <input type="number" value={libFilter.minPlayers} onChange={(e) => setLibFilter((f) => ({ ...f, minPlayers: e.target.value }))} className="w-14 bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
-              </label>
-              <label className="flex items-center gap-1.5">
-                <span className="text-slate-400">≤</span>
-                <input type="number" value={libFilter.maxPlayers} onChange={(e) => setLibFilter((f) => ({ ...f, maxPlayers: e.target.value }))} className="w-14 bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
-              </label>
-              {libError && <span className="text-rose-400 text-[10px] ml-auto">{libError}</span>}
-            </div>
-            <div className="overflow-y-auto flex-1 p-3 space-y-2">
-              {!libraryLoaded && !libraryLoadError && <p className="text-xs text-slate-500 text-center py-6">Cargando biblioteca…</p>}
-              {libraryLoadError && (
-                <div className="text-xs text-center py-6">
-                  <p className="text-rose-400 mb-2">No se pudo cargar la biblioteca desde el servidor.</p>
-                  <p className="text-slate-500 mb-3">No se muestra como vacía a propósito: guardar ahora podría borrar tareas que sí existen. Reintenta antes de guardar o borrar nada.</p>
-                  <button onClick={reloadLibrary} className="px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-medium">Reintentar</button>
-                </div>
-              )}
-              {libraryLoaded && filteredLibrary.length === 0 && (
-                <p className="text-xs text-slate-500 text-center py-6">
-                  {library.length === 0 ? "Todavía no has guardado ninguna tarea." : "Ninguna tarea coincide con estos filtros."}
-                </p>
-              )}
-              {filteredLibrary.map((t) => (
-                <div key={t.id} className="rounded-lg border border-slate-800 bg-slate-800/40 p-3 flex items-center gap-3">
-                  <div className="flex-1 min-w-0">
-                    {renamingTaskId === t.id ? (
-                      <div className="flex items-center gap-1.5 mb-1">
-                        <input
-                          autoFocus value={renameDraft}
-                          onChange={(e) => setRenameDraft(e.target.value)}
-                          onKeyDown={(e) => { if (e.key === "Enter") { renameTask(t.id, renameDraft); setRenamingTaskId(null); } }}
-                          className="flex-1 bg-slate-900 border border-slate-600 rounded px-2 py-1 text-sm text-slate-100"
-                        />
-                        <button onClick={() => { renameTask(t.id, renameDraft); setRenamingTaskId(null); }} className="text-emerald-400 text-xs font-medium shrink-0">Guardar</button>
-                        <button onClick={() => setRenamingTaskId(null)} className="text-slate-500 text-xs shrink-0">Cancelar</button>
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-1.5">
-                        <div className="text-sm font-medium text-slate-100 truncate">{t.name}</div>
-                        <button onClick={() => { setRenamingTaskId(t.id); setRenameDraft(t.name); }} className="text-slate-500 hover:text-slate-300 shrink-0 text-xs">✎</button>
-                      </div>
-                    )}
-                    <div className="text-[10px] text-slate-500 mt-0.5">
-                      {new Date(t.savedAt).toLocaleDateString("es-ES")} · {t.summary.zoneCount} zona{t.summary.zoneCount !== 1 ? "s" : ""} · {t.summary.dims.join(", ") || "—"} · {t.summary.playerTotal} jugadores
-                    </div>
-                    <div className="flex flex-wrap gap-1 mt-1.5">
-                      {t.summary.demands.length === 0 && <span className="text-[10px] text-slate-600">Sin demanda calculada</span>}
-                      {t.summary.demands.map((d) => (
-                        <span key={d} className="text-[10px] px-1.5 py-0.5 rounded text-white" style={{ background: QUADRANT_COLOR[d] }}>{QUADRANT_LABEL[d]}</span>
-                      ))}
-                    </div>
-                  </div>
-                  <button onClick={() => loadTask(t)} className="px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium shrink-0">Cargar</button>
-                  <button onClick={() => deleteTask(t.id)} className="px-2 py-1.5 rounded-md bg-slate-700 hover:bg-rose-700 text-slate-200 text-xs shrink-0">✕</button>
-                </div>
-              ))}
-            </div>
-          </div>
+      ) }} />
+      {acctOpen && (
+        <div style={{ position: "fixed", top: 56, right: 14, zIndex: 70, width: 220, background: "#fff", border: "1px solid #E2E4DE", borderRadius: 12, boxShadow: "0 14px 40px rgba(15,23,42,.22)", padding: 8, fontFamily: "Inter, sans-serif" }}>
+          <div style={{ padding: "6px 10px 8px", fontSize: 13, fontWeight: 600, color: "#0F172A", borderBottom: "1px solid #E2E4DE" }}>{authedUser?.name}</div>
+          {authedUser?.isAdmin && <button type="button" onClick={() => { setAcctOpen(false); setShowUserAdmin(true); }} style={acctBtn}>Usuarios y PIN</button>}
+          <button type="button" onClick={() => { setAcctOpen(false); setShowSettings(true); }} style={acctBtn}>Umbrales HSR / Sprint</button>
+          <button type="button" onClick={() => setAuthedUser(null)} style={{ ...acctBtn, color: "#9F1239" }}>Salir</button>
         </div>
       )}
-      {showUserAdmin && <UserAdminModal {...auth} />}
-    </div>
+    </>
   );
 }
