@@ -1,7 +1,7 @@
 // Ventana "Usuarios y PIN" (solo administración): alta, PIN, borrado y código de recuperación.
 export default function UserAdminModal({
   users, authedUser, setShowUserAdmin, newUserName, setNewUserName, addUser, userAdminError,
-  newUserPinShown, setNewUserPinShown, regenerateRecoveryCode, visiblePinFor, setVisiblePinFor,
+  newUserPinShown, setNewUserPinShown, regenerateRecoveryCode,
   resetPinFor, setResetPinFor, resetPinDraft, setResetPinDraft, resetPinAuto, deleteUser,
   showChangePin, setShowChangePin, changeOwnPin,
 }) {
@@ -28,7 +28,7 @@ export default function UserAdminModal({
           )}
           <div className="flex items-center justify-between gap-2">
             <p className="text-[10px] text-slate-500 leading-snug flex-1">
-              Acceso de nivel básico: el PIN se guarda en el almacenamiento de esta app, no es cifrado ni seguridad de grado profesional — pensado para controlar quién entra casualmente, no para proteger datos sensibles.
+              Los PINs se guardan cifrados y no pueden volver a verse: solo se muestran una vez al crearlos. Si alguien lo olvida, usa «Nuevo PIN».
             </p>
             <button onClick={regenerateRecoveryCode} className="px-2 py-1.5 rounded-md bg-slate-700 hover:border-emerald-600 text-slate-200 text-[10px] shrink-0 whitespace-nowrap">
               Nuevo código recuperación
@@ -48,13 +48,7 @@ export default function UserAdminModal({
                   <div className="text-[10px] text-slate-500 flex items-center gap-2">
                     <span>Desde {new Date(u.createdAt).toLocaleDateString("es-ES")}</span>
                     <span>·</span>
-                    <button
-                      onClick={() => setVisiblePinFor(visiblePinFor === u.id ? null : u.id)}
-                      className="font-mono tracking-widest"
-                      style={{ color: visiblePinFor === u.id ? "#F5C518" : "#4A6680" }}
-                    >
-                      PIN: {visiblePinFor === u.id ? u.pin : "•".repeat(u.pin.length)}
-                    </button>
+                    <span className="font-mono tracking-widest" style={{ color: "#4A6680" }}>PIN: ••••</span>
                   </div>
                 </div>
                 {u.isAdmin ? (
