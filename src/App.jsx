@@ -3,7 +3,7 @@ import { apiGet, apiPost } from "./lib/backend";
 import { Square, Copy, Circle, Disc, RectangleHorizontal, RotateCcw, Info, Settings2, Columns2, Rows2, MousePointer2, Minus, ArrowRight, Shapes, Download, Zap } from "lucide-react";
 import {
   PITCH_W_M, PITCH_H_M, SCALE, VB_W, VB_H, PLAYER_R, MIN_ZONE_PX, MARGIN_M, MARGIN, GRID, CENTER_SNAP,
-  QUADRANT_COLOR, QUADRANT_LABEL, NEUTRAL_COLOR, COLOR_PALETTE, DOSAGE_BY_BAND, TEAMS, LIGHT_TEAMS, POSITIONS, COMODIN_COLOR, TEAM_COLOR, ROLE_RING,
+  QUADRANT_COLOR, QUADRANT_LABEL, NEUTRAL_COLOR, COLOR_PALETTE, DOSAGE_BY_BAND, TEAMS, POSITIONS, COMODIN_COLOR, TEAM_COLOR, ROLE_RING,
 } from "./calc/constants.js";
 import { clamp, snapGrid, lighten, curveControlPoint, zigzagPathD } from "./calc/geometry.js";
 import { computeStats } from "./calc/stats.js";
@@ -17,7 +17,8 @@ import useAnimation from "./core/useAnimation.js";
 import AnimationBar from "./components/AnimationBar.jsx";
 import PlayerToken from "./components/pitch/PlayerToken.jsx";
 import MarkerShape from "./components/pitch/MarkerShape.jsx";
-import GoalGraphic from "./components/pitch/GoalGraphic.jsx";
+import SketchDefs from "./components/pitch/SketchDefs.jsx";
+import { ConeArt, PoleArt, BallArt, MiniGoalArt, BigGoalArt } from "./components/pitch/MaterialArt.jsx";
 import TopBar from "./components/shell/TopBar.jsx";
 import SideRail from "./components/shell/SideRail.jsx";
 import BottomBar from "./components/shell/BottomBar.jsx";
@@ -1457,7 +1458,7 @@ export default function EIIEditor() {
             </div>
           )}
           </div>
-          <div className="absolute inset-0 bg-black/30 overflow-hidden">
+          <div className="absolute inset-0 overflow-hidden" style={{ background: "#1c2a1f" }}>
             <svg
               ref={svgRef}
               viewBox={zoomVB ? `${zoomVB.x} ${zoomVB.y} ${zoomVB.w} ${zoomVB.h}` : halfMode ? `0 0 ${halfDispW} ${halfDispH}` : `${vbX} ${vbY} ${vbW} ${vbH}`}
@@ -1472,6 +1473,7 @@ export default function EIIEditor() {
                     <path d="M0,0 L7,3.5 L0,7 Z" fill={c} />
                   </marker>
                 ))}
+                <SketchDefs />
                 <filter id="softShadow" x="-60%" y="-60%" width="220%" height="220%">
                   <feDropShadow dx="0" dy="1.4" stdDeviation="1.3" floodColor="#000" floodOpacity="0.4" />
                 </filter>
@@ -1565,42 +1567,41 @@ export default function EIIEditor() {
                   const zStats = computeStats(z, players, thresholds);
                   const color = zStats.quadrant ? QUADRANT_COLOR[zStats.quadrant] : "#94a3b8";
                   const isSel = z.id === selectedZoneId;
-                  const labelText = `${(z.w / SCALE).toFixed(1)}×${(z.h / SCALE).toFixed(1)}m · EII ${zStats.eii !== null ? zStats.eii.toFixed(0) : "–"} · ${zStats.quadrant ? QUADRANT_LABEL[zStats.quadrant] : "sin jug."}`;
-                  const pillH = Math.min(15, Math.max(z.h - 4, 8));
-                  // Nunca más ancha que la propia zona (con 3px de margen a cada lado): así jamás se sale del recuadro.
-                  const pillW = Math.max(Math.min(labelText.length * 5.4 + 12, z.w - 6), 10);
-                  const pillX = z.x + 3;
-                  const pillY = z.y + 3;
-                  const pillCx = pillX + pillW / 2, pillCy = pillY + pillH / 2;
+                  const labelText = `${(z.w / SCALE).toFixed(1)}×${(z.h / SCALE).toFixed(1)} m · EII ${zStats.eii !== null ? zStats.eii.toFixed(0) : "–"} · ${zStats.quadrant ? QUADRANT_LABEL[zStats.quadrant] : "sin jug."}`;
+                  const pillH = 26;
+                  const pillW = labelText.length * 6.3 + 30;
+                  const above = z.y - 23 - 14 >= 4;
+                  const pillCx = z.x + 22 + pillW / 2;
+                  const pillCy = above ? z.y - 23 : z.y + 23;
+                  const pillX = z.x + 22;
+                  const pillY = pillCy - pillH / 2;
                   return (
                     <g key={z.id}>
                       <rect
-                        x={z.x} y={z.y} width={z.w} height={z.h}
-                        fill={color} fillOpacity={isSel ? 0.32 : 0.2}
-                        stroke={color} strokeWidth={isSel ? 3 : 2}
-                        strokeDasharray={isSel ? undefined : "5 4"}
+                        x={z.x} y={z.y} width={z.w} height={z.h} rx={2}
+                        fill={color} fillOpacity={0.22}
+                        stroke={color} strokeWidth={3.5} strokeDasharray="6 9" strokeLinecap="round"
                         onPointerDown={drawTool || drawing ? undefined : startMoveZone(z)}
                         style={{ cursor: drawTool ? "crosshair" : drawing ? "crosshair" : "move" }}
                       />
-                      {isSel && !drawing && !drawTool && ["nw", "ne", "sw", "se"].map((c) => {
-                        const cx = c.includes("w") ? z.x : z.x + z.w;
-                        const cy = c.includes("n") ? z.y : z.y + z.h;
-                        return <rect key={c} x={cx - 7} y={cy - 7} width={14} height={14} fill={color} stroke="#0f172a" strokeWidth={1.5} onPointerDown={startResize(z, c)} style={{ cursor: `${c}-resize` }} />;
+                      {isSel && !drawing && !drawTool && ["nw", "n", "ne", "e", "se", "s", "sw", "w"].map((c) => {
+                        const cx = c.includes("w") ? z.x : c.includes("e") ? z.x + z.w : z.x + z.w / 2;
+                        const cy = c.includes("n") ? z.y : c.includes("s") ? z.y + z.h : z.y + z.h / 2;
+                        return (
+                          <g key={c} onPointerDown={startResize(z, c)} style={{ cursor: `${c}-resize` }}>
+                            <rect x={cx - 15} y={cy - 15} width={30} height={30} fill="transparent" />
+                            <rect x={cx - 6} y={cy - 6} width={12} height={12} rx={2} fill="#fff" stroke="#0B6B45" strokeWidth={3} pointerEvents="none" />
+                          </g>
+                        );
                       })}
-                      {/* Etiqueta discreta: nunca más ancha que la zona (recortada si hace falta), y siempre
-                          en horizontal aunque la vista esté girada (medio campo). */}
-                      <g transform={halfMode ? `rotate(-90 ${pillCx} ${pillCy})` : undefined}>
-                        <clipPath id={`zclip-${z.id}`}>
-                          <rect x={pillX} y={pillY} width={pillW} height={pillH} rx={3} />
-                        </clipPath>
-                        <rect x={pillX} y={pillY} width={pillW} height={pillH} rx={3} fill="#0f172a" fillOpacity={0.5} pointerEvents="none" />
-                        <text x={pillX + 4} y={pillY + pillH / 2 + 3} fill="#cbd5e1" fontSize="9" fontFamily="ui-monospace, monospace" pointerEvents="none" clipPath={`url(#zclip-${z.id})`}>
-                          {labelText}
-                        </text>
+                      {/* Etiqueta tipo pastilla (como en el boceto), siempre horizontal aunque la vista esté girada. */}
+                      <g transform={halfMode ? `rotate(-90 ${pillX + pillW / 2} ${pillCy})` : undefined} pointerEvents="none">
+                        <rect x={pillX} y={pillY} width={pillW} height={pillH} rx={13} fill="#0F172A" />
+                        <text x={pillX + pillW / 2} y={pillCy + 4} textAnchor="middle" fill="#fff" fontSize="11.5" fontWeight="600" fontFamily="Inter, sans-serif">{labelText}</text>
                       </g>
                       {isSel && !drawing && !drawTool && (
                         <g
-                          transform={`translate(${z.x + z.w - Math.min(20, z.w / 2)} ${z.y + Math.min(20, z.h / 2)})`}
+                          transform={`translate(${z.x + z.w - Math.min(34, z.w / 2)} ${z.y + Math.min(34, z.h / 2)})`}
                           onPointerDown={(e) => { e.stopPropagation(); removeZone(z.id); }}
                           style={{ cursor: "pointer" }}
                         >
@@ -1733,23 +1734,9 @@ export default function EIIEditor() {
                 })()}
                 {materials.map((m) => (
                   <g key={m.id} onPointerDown={startMoveMaterial(m.id)} style={{ cursor: "grab" }}>
-                    {m.type === "cone" && (
-                      <g transform={`rotate(${m.rotation || 0} ${m.x} ${m.y})`}>
-                        <ellipse cx={m.x} cy={m.y + 8.5} rx={7} ry={2.2} fill="#000" opacity={0.28} />
-                        <polygon points={`${m.x},${m.y - 9} ${m.x - 7},${m.y + 8} ${m.x + 7},${m.y + 8}`} fill={m.color || "#f97316"} stroke="#1f2937" strokeWidth={1} filter="url(#softShadow)" />
-                        <rect x={m.x - 5} y={m.y + 1} width={10} height={2} fill="#fff7ed" opacity={0.85} />
-                      </g>
-                    )}
-                    {m.type === "pole" && (
-                      <g transform={`rotate(${m.rotation || 0} ${m.x} ${m.y})`}>
-                        <ellipse cx={m.x} cy={m.y + 16.5} rx={3.5} ry={1.6} fill="#000" opacity={0.28} />
-                        <rect x={m.x - 2.5} y={m.y - 16} width={5} height={32} rx={2.5} fill={m.color || "#ef4444"} stroke="#1f2937" strokeWidth={0.6} filter="url(#softShadow)" />
-                        <rect x={m.x - 2.5} y={m.y - 4} width={5} height={8} fill="#f8fafc" />
-                      </g>
-                    )}
-                    {m.type === "biggoal" && (
-                      <GoalGraphic x={m.x} y={m.y} w={70} h={26} rotation={m.rotation || 0} />
-                    )}
+                    {m.type === "cone" && <ConeArt x={m.x} y={m.y} color={m.color || "#f97316"} rotation={m.rotation || 0} />}
+                    {m.type === "pole" && <PoleArt x={m.x} y={m.y} color={m.color || "#ef4444"} rotation={m.rotation || 0} />}
+                    {m.type === "biggoal" && <BigGoalArt x={m.x} y={m.y} rotation={m.rotation || 0} />}
                     {isActive("material", m.id) && (
                       <>
                         <text
@@ -1768,7 +1755,7 @@ export default function EIIEditor() {
                 ))}
                 {miniGoals.map((g) => (
                   <g key={g.id} onPointerDown={startMoveGoal(g.id)} style={{ cursor: "grab" }}>
-                    <GoalGraphic x={g.x} y={g.y} w={40} h={16} rotation={g.rotation || 0} />
+                    <MiniGoalArt x={g.x} y={g.y} rotation={g.rotation || 0} />
                     {isActive("goal", g.id) && (
                       <>
                         <text x={g.x - 10} y={g.y - 14} textAnchor="middle" fontSize="13" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); removeMiniGoal(g.id); }} style={{ cursor: "pointer" }}>✕</text>
@@ -1779,9 +1766,7 @@ export default function EIIEditor() {
                 ))}
                 {balls.map((b) => (
                   <g key={b.id} onPointerDown={startMoveBall(b.id)} style={{ cursor: "grab" }}>
-                    <ellipse cx={b.x} cy={b.y + 6.5} rx={6} ry={1.8} fill="#000" opacity={0.25} />
-                    <circle cx={b.x} cy={b.y} r={7} fill="url(#grad-ball)" stroke="#111827" strokeWidth={1.3} filter="url(#softShadow)" />
-                    <circle cx={b.x} cy={b.y} r={2.4} fill="#111827" />
+                    <BallArt x={b.x} y={b.y} />
                     {isActive("ball", b.id) && (
                       <text x={b.x} y={b.y - 12} textAnchor="middle" fontSize="12" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); removeBall(b.id); }} style={{ cursor: "pointer" }}>✕</text>
                     )}
