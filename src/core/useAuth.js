@@ -1,36 +1,43 @@
-import { useState, useEffect } from "react";
-import { apiGet, apiPost } from "../lib/backend";
-import { apiGetWithRetry, fetchFreshListOrNull } from "./api.js";
+import { useState, useEffect, useRef } from "react";
+import { rpc, authed, setToken, getToken, setAuthLostHandler } from "../lib/backend";
 
-const SESSION_KEY = "pizarra.session.v1";
-const SESSION_DAYS = 30;
+const SESSION_KEY = "pizarra.session.v2";
 
 // Usuarios con PIN, sesión iniciada, código de recuperación y administración de usuarios.
+// Toda la verificación ocurre en el servidor (funciones app_* de Supabase): aquí no se guardan PINs ni se comparan.
+// En este navegador solo se recuerda un token de sesión (caduca a los 30 días y se invalida al cambiar el PIN).
 // Devuelve el estado y las acciones; la interfaz vive en screens/AuthGate.jsx y en el modal de usuarios.
-// Número aleatorio criptográficamente seguro en [0, n)
-const randInt = (n) => {
-  const a = new Uint32Array(1);
-  const lim = Math.floor(4294967296 / n) * n;
-  do { window.crypto.getRandomValues(a); } while (a[0] >= lim);
-  return a[0] % n;
-};
+const PIN_RE = /^\d{4,8}$/;
+const NET_ERR = "No se pudo conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.";
 
 export default function useAuth() {
   const [users, setUsers] = useState(null);
   const [usersLoadError, setUsersLoadError] = useState(false);
   const [authedUser, setAuthedUserRaw] = useState(null);
-  // La sesión se recuerda en este navegador (solo el id del usuario, nunca el PIN) para que recargar la página no obligue a entrar de nuevo.
-  const setAuthedUser = (u) => {
-    setAuthedUserRaw(u);
-    try {
-      if (u) localStorage.setItem(SESSION_KEY, JSON.stringify({ id: u.id, at: Date.now() }));
-      else {
-        // Al salir se borran la sesión y los borradores locales (dispositivos compartidos)
-        localStorage.removeItem(SESSION_KEY);
-        localStorage.removeItem("pizarra.tabs.v1");
-      }
-    } catch (e) { /* almacenamiento bloqueado: se pedirá el PIN como antes */ }
+  const saveSession = (token) => {
+    setToken(token);
+    try { localStorage.setItem(SESSION_KEY, token); } catch (e) { /* almacenamiento bloqueado: se pedirá el PIN al recargar */ }
   };
+  const clearLocal = () => {
+    setToken(null);
+    try {
+      localStorage.removeItem(SESSION_KEY);
+      localStorage.removeItem("pizarra.session.v1");
+      localStorage.removeItem("pizarra.tabs.v1"); // borradores locales: no deben quedar en un dispositivo compartido
+    } catch (e) { /* nada */ }
+  };
+  const setAuthedUser = (u) => {
+    if (u) { setAuthedUserRaw(u); return; }
+    const t = getToken();
+    if (t) rpc("app_logout", { p_token: t }).catch(() => {});
+    clearLocal();
+    setAuthedUserRaw(null);
+    setUsers((prev) => (prev && prev.length ? prev.map((x) => ({ id: x.id })) : prev));
+  };
+  useEffect(() => {
+    setAuthLostHandler(() => { clearLocal(); setAuthedUserRaw(null); setAuthError("Tu sesión ha caducado. Vuelve a entrar con tu PIN."); });
+    return () => setAuthLostHandler(null);
+  }, []);
   const [pinInput, setPinInput] = useState("");
   const [authError, setAuthError] = useState("");
   const [setupNameDraft, setSetupNameDraft] = useState("");
@@ -52,155 +59,125 @@ export default function useAuth() {
   const [showLoginPin, setShowLoginPin] = useState(false);
   const [showRecoveryNewPin, setShowRecoveryNewPin] = useState(false);
   const [showChangePin, setShowChangePin] = useState(false);
+  const loadUserList = async (user) => {
+    if (user && user.isAdmin) {
+      try {
+        const list = await authed("app_list_users");
+        if (Array.isArray(list)) { setUsers(list); return; }
+      } catch (err) { /* se mantiene la lista mínima */ }
+    }
+  };
+  // Antes de entrar solo se sabe cuántos usuarios hay (para ofrecer "crear primer administrador" o pedir PIN).
+  const placeholders = (n) => Array.from({ length: n }, (_, i) => ({ id: -(i + 1) }));
   const reloadUsers = () => {
     setUsersLoadError(false);
     (async () => {
       try {
-        const list = await apiGetWithRetry("getUsers", 3);
-        const arr = Array.isArray(list) ? list : [];
-        setUsers(arr);
-        try {
-          const ses = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
-          const u = ses && arr.find((x) => x.id === ses.id);
-          if (u && Date.now() - (ses.at || 0) < SESSION_DAYS * 86400000) {
-            setAuthedUserRaw((prev) => prev || u);
-            localStorage.setItem(SESSION_KEY, JSON.stringify({ id: u.id, at: Date.now() }));
-          } else if (ses) localStorage.removeItem(SESSION_KEY);
-        } catch (e) { /* sesión ilegible: se ignora */ }
+        let st = null;
+        for (let i = 0; i < 3 && !st; i++) {
+          try { st = await rpc("app_status"); } catch (e) { if (i < 2) await new Promise((r) => setTimeout(r, 800 * (i + 1))); else throw e; }
+        }
+        setUsers(placeholders((st && st.users) || 0));
+        let t = null;
+        try { t = localStorage.getItem(SESSION_KEY); } catch (e) { /* nada */ }
+        if (t) {
+          setToken(t);
+          const me = await rpc("app_me", { p_token: t }).catch(() => null);
+          if (me && me.id) { setAuthedUserRaw((prev) => prev || me); loadUserList(me); }
+          else clearLocal();
+        }
       } catch (err) {
         setUsersLoadError(true);
       }
-      try {
-        const rc = await apiGet("getRecoveryCode");
-        if (rc && rc.code) setRecoveryCode(rc.code);
-      } catch (err) {}
     })();
   };
   useEffect(() => { reloadUsers(); }, []);
-  const PIN_RE = /^\d{4,8}$/;
-  const persistUsers = async (list) => {
-    try {
-      const res = await apiPost("setUsers", { users: list });
-      if (!res || res.error) { setUserAdminError("No se pudo guardar la lista de usuarios."); return false; }
-      return true;
-    } catch (err) {
-      setUserAdminError("No se pudo guardar la lista de usuarios (sin conexión con el servidor).");
-      return false;
-    }
+  // Evita dobles envíos (Enter dispara a la vez el campo y el formulario): cada intento fallido cuenta para el límite del servidor.
+  const busy = useRef(false);
+  const once = (fn) => async (...a) => {
+    if (busy.current) return;
+    busy.current = true;
+    try { await fn(...a); } finally { busy.current = false; }
   };
-  const generateRecoveryCode = () => {
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; 
-    let code = "";
-    for (let i = 0; i < 8; i++) code += chars[randInt(chars.length)];
-    return code.slice(0, 4) + "-" + code.slice(4);
+  const failMsg = (res) => {
+    if (res && res.error === "locked") return "Demasiados intentos fallidos. Espera 15 minutos antes de volver a probar.";
+    return null;
   };
-  const generateUniquePin = (currentList) => {
-    let pin;
-    let tries = 0;
-    do {
-      pin = String(100000 + randInt(900000));
-      tries++;
-    } while (currentList.some((u) => u.pin === pin) && tries < 50);
-    return pin;
-  };
-  const createFirstAdmin = async () => {
+  const createFirstAdmin = once(async () => {
     if (!setupNameDraft.trim() || !PIN_RE.test(setupPinDraft)) {
       setAuthError("Nombre y PIN de 4 a 8 dígitos.");
       return;
     }
-    // Comprobación de seguridad justo antes de escribir: si en el servidor YA hay usuarios
-    // (por ejemplo, alguien los creó hace un momento, o esta pantalla se quedó desactualizada),
-    // jamás se sobrescribe la lista — así es como se producía el "me borra todo el acceso".
-    const fresh = await fetchFreshListOrNull("getUsers");
-    if (fresh === null) {
-      setAuthError("No se pudo comprobar con el servidor si ya existen usuarios. No se ha creado nada: revisa tu conexión e inténtalo de nuevo.");
-      return;
-    }
-    if (fresh.length > 0) {
-      setUsers(fresh);
-      setAuthError("Ya existen usuarios en esta pizarra. Recarga la página e inicia sesión con tu PIN (pídeselo al administrador si no lo tienes).");
-      return;
-    }
-    const admin = { id: Date.now(), name: setupNameDraft.trim(), pin: setupPinDraft, isAdmin: true, createdAt: Date.now() };
-    const list = [admin];
-    const code = generateRecoveryCode();
-    const ok = await persistUsers(list);
-    if (!ok) { setAuthError("No se pudo guardar el nuevo usuario. Inténtalo de nuevo."); return; }
-    setUsers(list);
-    try { await apiPost("setRecoveryCode", { code }); } catch (err) {  }
-    setRecoveryCode(code);
-    setShowNewRecoveryCode({ code, pendingUser: admin });
-    setAuthError("");
-  };
-  const tryLogin = () => {
-    const match = (users || []).find((u) => u.pin === pinInput);
-    if (match) {
-      setAuthedUser(match);
-      setPinInput("");
+    try {
+      const res = await rpc("app_create_first_admin", { p_name: setupNameDraft.trim(), p_pin: setupPinDraft });
+      if (res && res.error === "exists") {
+        setUsers((u) => (u && u.length ? u : placeholders(1)));
+        setAuthError("Ya existen usuarios en esta pizarra. Recarga la página e inicia sesión con tu PIN (pídeselo al administrador si no lo tienes).");
+        return;
+      }
+      if (!res || !res.token) { setAuthError("No se pudo crear el usuario. Inténtalo de nuevo."); return; }
+      saveSession(res.token);
+      setUsers([res.user]);
+      setRecoveryCode(res.code);
+      setShowNewRecoveryCode({ code: res.code, pendingUser: res.user });
       setAuthError("");
-    } else {
-      setAuthError("PIN incorrecto.");
+    } catch (err) {
+      setAuthError(NET_ERR);
     }
-  };
+  });
+  const tryLogin = once(async () => {
+    try {
+      const res = await rpc("app_login", { p_pin: pinInput });
+      if (res && res.token) {
+        saveSession(res.token);
+        setAuthedUserRaw(res.user);
+        loadUserList(res.user);
+        setPinInput("");
+        setAuthError("");
+      } else {
+        setAuthError(failMsg(res) || "PIN incorrecto.");
+      }
+    } catch (err) {
+      setAuthError(NET_ERR);
+    }
+  });
   const addUser = async () => {
     setUserAdminError(null);
-    if (!newUserName.trim()) {
-      setUserAdminError("Ponle un nombre al usuario.");
-      return;
-    }
-    const fresh = await fetchFreshListOrNull("getUsers");
-    if (fresh === null) {
-      setUserAdminError("No se pudo comprobar la lista de usuarios antes de guardar (sin conexión). No se ha creado nada: inténtalo de nuevo.");
-      return;
-    }
-    const pin = generateUniquePin(fresh);
-    const newUser = { id: Date.now(), name: newUserName.trim(), pin, isAdmin: false, createdAt: Date.now() };
-    const list = [...fresh, newUser];
-    const ok = await persistUsers(list);
-    if (ok) {
-      setUsers(list);
-      setNewUserName("");
-      setNewUserPinShown({ name: newUser.name, pin });
+    if (!newUserName.trim()) { setUserAdminError("Ponle un nombre al usuario."); return; }
+    try {
+      const res = await authed("app_add_user", { p_name: newUserName.trim() });
+      if (res && res.users) {
+        setUsers(res.users);
+        setNewUserName("");
+        setNewUserPinShown({ name: res.name, pin: res.pin });
+      } else setUserAdminError("No se pudo crear el usuario.");
+    } catch (err) {
+      setUserAdminError("No se pudo guardar (sin conexión o sesión caducada). No se ha creado nada.");
     }
   };
   const resetPinAuto = async (id) => {
     setUserAdminError(null);
-    const fresh = await fetchFreshListOrNull("getUsers");
-    if (fresh === null) {
-      setUserAdminError("No se pudo comprobar la lista de usuarios antes de guardar (sin conexión). No se ha cambiado nada: inténtalo de nuevo.");
-      return;
-    }
-    const pin = generateUniquePin(fresh.filter((u) => u.id !== id));
-    const list = fresh.map((u) => (u.id === id ? { ...u, pin } : u));
-    const ok = await persistUsers(list);
-    if (ok) {
-      setUsers(list);
-      const u = list.find((x) => x.id === id);
-      setNewUserPinShown({ name: u.name, pin });
+    try {
+      const res = await authed("app_reset_pin", { p_id: id });
+      if (res && res.users) { setUsers(res.users); setNewUserPinShown({ name: res.name, pin: res.pin }); }
+      else setUserAdminError("No se pudo cambiar el PIN.");
+    } catch (err) {
+      setUserAdminError("No se pudo guardar (sin conexión o sesión caducada). No se ha cambiado nada.");
     }
   };
   const changeOwnPin = async () => {
     setUserAdminError(null);
-    if (!PIN_RE.test(resetPinDraft)) {
-      setUserAdminError("PIN de 4 a 8 dígitos.");
-      return;
-    }
-    const fresh = await fetchFreshListOrNull("getUsers");
-    if (fresh === null) {
-      setUserAdminError("No se pudo comprobar la lista de usuarios antes de guardar (sin conexión). No se ha cambiado nada: inténtalo de nuevo.");
-      return;
-    }
-    if (fresh.some((u) => u.pin === resetPinDraft && u.id !== authedUser.id)) {
-      setUserAdminError("Ese PIN ya está en uso por otro usuario. Prueba con otro.");
-      return;
-    }
-    const list = fresh.map((u) => (u.id === authedUser.id ? { ...u, pin: resetPinDraft } : u));
-    const ok = await persistUsers(list);
-    if (ok) {
-      setUsers(list);
-      setAuthedUser(list.find((u) => u.id === authedUser.id));
-      setResetPinFor(null);
-      setResetPinDraft("");
+    if (!PIN_RE.test(resetPinDraft)) { setUserAdminError("PIN de 4 a 8 dígitos."); return; }
+    try {
+      const res = await authed("app_set_own_pin", { p_pin: resetPinDraft });
+      if (res && res.error === "pin_taken") { setUserAdminError("Ese PIN ya está en uso por otro usuario. Prueba con otro."); return; }
+      if (res && res.ok) {
+        if (Array.isArray(res.users)) setUsers(res.users);
+        setResetPinFor(null);
+        setResetPinDraft("");
+      } else setUserAdminError("No se pudo guardar el PIN.");
+    } catch (err) {
+      setUserAdminError("No se pudo guardar (sin conexión o sesión caducada). No se ha cambiado nada.");
     }
   };
   const deleteUser = async (id) => {
@@ -209,65 +186,52 @@ export default function useAuth() {
       setUserAdminError("No puedes eliminar tu propio usuario mientras tienes la sesión iniciada.");
       return;
     }
-    const fresh = await fetchFreshListOrNull("getUsers");
-    if (fresh === null) {
-      setUserAdminError("No se pudo comprobar la lista de usuarios antes de borrar (sin conexión). No se ha borrado nada: inténtalo de nuevo.");
-      return;
+    try {
+      const res = await authed("app_delete_user", { p_id: id });
+      if (res && res.users) setUsers(res.users);
+      else setUserAdminError("No se pudo eliminar el usuario.");
+    } catch (err) {
+      setUserAdminError("No se pudo borrar (sin conexión o sesión caducada). No se ha borrado nada.");
     }
-    const list = fresh.filter((u) => u.id !== id);
-    const ok = await persistUsers(list);
-    if (ok) setUsers(list);
   };
   const regenerateRecoveryCode = async () => {
-    const code = generateRecoveryCode();
-    try { await apiPost("setRecoveryCode", { code }); } catch (err) {  }
-    setRecoveryCode(code);
-    setShowNewRecoveryCode({ code, pendingUser: null });
+    try {
+      const res = await authed("app_new_recovery");
+      if (res && res.code) { setRecoveryCode(res.code); setShowNewRecoveryCode({ code: res.code, pendingUser: null }); }
+    } catch (err) {
+      setUserAdminError("No se pudo generar el código (sin conexión o sesión caducada).");
+    }
   };
-  const verifyRecoveryCode = () => {
+  const verifyRecoveryCode = once(async () => {
     setAuthError("");
-    if (!recoveryCode) {
-      setAuthError("No hay código de recuperación registrado en esta instalación: no se puede verificar.");
-      return;
+    try {
+      const res = await rpc("app_check_recovery", { p_code: recoveryCodeInput });
+      if (res && res.ok) { setRecoveryVerified(true); setAuthError(""); }
+      else setAuthError(failMsg(res) || "Código de recuperación incorrecto.");
+    } catch (err) {
+      setAuthError(NET_ERR);
     }
-    if (recoveryCodeInput.trim().toUpperCase() !== recoveryCode.toUpperCase()) {
-      setAuthError("Código de recuperación incorrecto.");
-      return;
-    }
-    setRecoveryVerified(true);
+  });
+  const setNewAdminPinAfterRecovery = once(async () => {
     setAuthError("");
-  };
-  const setNewAdminPinAfterRecovery = async () => {
-    setAuthError("");
-    if (!PIN_RE.test(recoveryNewPin)) {
-      setAuthError("El PIN nuevo debe tener de 4 a 8 dígitos.");
-      return;
+    if (!PIN_RE.test(recoveryNewPin)) { setAuthError("El PIN nuevo debe tener de 4 a 8 dígitos."); return; }
+    try {
+      const res = await rpc("app_recover", { p_code: recoveryCodeInput, p_pin: recoveryNewPin });
+      if (res && res.token) {
+        saveSession(res.token);
+        setAuthedUserRaw(res.user);
+        loadUserList(res.user);
+        setShowForgotPin(false);
+        setRecoveryVerified(false);
+        setRecoveryCodeInput("");
+        setRecoveryNewPin("");
+        setAuthError("");
+      } else if (res && res.error === "pin_taken") setAuthError("Ese PIN ya está en uso por otro usuario. Prueba con otro.");
+      else setAuthError(failMsg(res) || "No se pudo guardar el nuevo PIN. Inténtalo de nuevo.");
+    } catch (err) {
+      setAuthError(NET_ERR);
     }
-    const fresh = await fetchFreshListOrNull("getUsers");
-    if (fresh === null) {
-      setAuthError("No se pudo comprobar la lista de usuarios antes de guardar (sin conexión). No se ha cambiado nada: inténtalo de nuevo.");
-      return;
-    }
-    const admin = fresh.find((u) => u.isAdmin);
-    if (!admin) {
-      setAuthError("No se encontró el usuario administrador.");
-      return;
-    }
-    if (fresh.some((u) => u.pin === recoveryNewPin && u.id !== admin.id)) {
-      setAuthError("Ese PIN ya está en uso por otro usuario. Prueba con otro.");
-      return;
-    }
-    const list = fresh.map((u) => (u.id === admin.id ? { ...u, pin: recoveryNewPin } : u));
-    const ok = await persistUsers(list);
-    if (!ok) { setAuthError("No se pudo guardar el nuevo PIN. Inténtalo de nuevo."); return; }
-    setUsers(list);
-    setAuthedUser(list.find((u) => u.id === admin.id));
-    setShowForgotPin(false);
-    setRecoveryVerified(false);
-    setRecoveryCodeInput("");
-    setRecoveryNewPin("");
-    setAuthError("");
-  };
+  });
   return {
     users,
     setUsers,
@@ -318,9 +282,6 @@ export default function useAuth() {
     showChangePin,
     setShowChangePin,
     reloadUsers,
-    persistUsers,
-    generateRecoveryCode,
-    generateUniquePin,
     createFirstAdmin,
     tryLogin,
     addUser,
