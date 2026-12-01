@@ -20,6 +20,8 @@ import SketchDefs from "./components/pitch/SketchDefs.jsx";
 import { PITCH_BASE_SVG, PITCH_LINES_SVG } from "./components/pitch/sketchArt.js";
 import { ConeArt, PoleArt, BallArt, MiniGoalArt, BigGoalArt } from "./components/pitch/MaterialArt.jsx";
 import SketchShell from "./components/shell/SketchShell.jsx";
+import LibraryPage from "./components/shell/LibraryPage.jsx";
+import { SaveDialog, TextDialog, PosDialog, SettingsDialog, PngDialog, GifDialog, RoleDialog } from "./components/shell/Dialogs.jsx";
 export default function EIIEditor() {
   const svgRef = useRef(null);
   const dragRef = useRef(null);
@@ -117,6 +119,14 @@ export default function EIIEditor() {
   const [nextMaterialId, setNextMaterialId] = useState(1);
   const [materialColor, setMaterialColor] = useState("#f97316");
   const [texts, setTexts] = useState([]);
+  const [pens, setPens] = useState([]); // trazos a mano alzada (lápiz)
+  const [penDraft, setPenDraft] = useState(null);
+  const [penRecog, setPenRecog] = useState(true);
+  const [penOpen, setPenOpen] = useState("line");
+  const [selPenId, setSelPenId] = useState(null);
+  const penHist = useRef([]);
+  const penPts = useRef([]);
+  const nextPenId = useRef(1);
   const [nextTextId, setNextTextId] = useState(1);
   const [editingTextId, setEditingTextId] = useState(null);
   const [editTextDraft, setEditTextDraft] = useState("");
@@ -191,7 +201,9 @@ export default function EIIEditor() {
   const HALF_END_PAD = 8 * SCALE;
   const halfDispW = VB_H + 2 * MARGIN;
   const halfDispH = VB_W / 2 + MARGIN + HALF_END_PAD;
-  const halfTransform = `matrix(0,1,-1,0,${VB_H + MARGIN},${MARGIN})`;
+  const [halfSide, setHalfSide] = useState("l"); // mitad visible en ½ campo: izquierda o derecha
+  const halfTransform = halfSide === "l" ? `matrix(0,1,-1,0,${VB_H + MARGIN},${MARGIN})` : `matrix(0,-1,1,0,${MARGIN},${VB_W + MARGIN})`;
+  const halfRot = halfSide === "l" ? -90 : 90;
   const ZOOM_PAD = 2 * SCALE; // 2 m de aire alrededor de la zona al hacer zoom
   const zoomedZone = zoomedZoneId ? zones.find((z) => z.id === zoomedZoneId) || null : null;
   const zoomVB = zoomedZone
@@ -225,19 +237,19 @@ export default function EIIEditor() {
       const sx = halfDispW / w, sy = halfDispH / h;
       const vx = (clientX - rect.left - offX) * sx;
       const vy = (clientY - rect.top - offY) * sy;
-      return { x: vy - MARGIN, y: VB_H + MARGIN - vx };
+      return halfSide === "l" ? { x: vy - MARGIN, y: VB_H + MARGIN - vx } : { x: VB_W + MARGIN - vy, y: vx - MARGIN };
     }
     const { w, h, offX, offY } = fitBox(rect, vbW, vbH);
     const sx = vbW / w, sy = vbH / h;
     return { x: (clientX - rect.left - offX) * sx + vbX, y: (clientY - rect.top - offY) * sy + vbY };
-  }, [halfMode, vbW, vbH, vbX, vbY, halfDispW, halfDispH, zoomVB, fitBox]);
+  }, [halfMode, halfSide, vbW, vbH, vbX, vbY, halfDispW, halfDispH, zoomVB, fitBox]);
   // Imán invisible: al soltar un objeto puntual (portería, jugador, material...) cerca de
   // cualquier "guía" de la zona o subzona ACTIVA en ese momento (borde izq./der./arriba/abajo,
   // centro, o el punto medio de cada lado) — solo la seleccionada, no todas las zonas del campo
   // a la vez, para que no "salte" a una zona distinta sin querer.
   zonesRef.current = zones;
   const sceneRef = useRef(null);
-  sceneRef.current = { zones, players, goalkeepers, balls, miniGoals, materials, lines, markers, texts };
+  sceneRef.current = { zones, players, goalkeepers, balls, miniGoals, materials, lines, markers, texts, pens };
   const applyScene = (s) => {
     setZones(s.zones || []);
     setPlayers(s.players || []);
@@ -248,6 +260,7 @@ export default function EIIEditor() {
     setLines(s.lines || []);
     setMarkers(s.markers || []);
     setTexts(s.texts || []);
+    setPens(s.pens || []);
   };
   const anim = useAnimation({ getScene: () => sceneRef.current, applyScene });
   const [gifExport, setGifExport] = useState(null); // { progress } | { url, size } | { error }
@@ -293,6 +306,73 @@ export default function EIIEditor() {
       const bytes = encodeGif(out, w, h);
       const blob = new Blob([bytes], { type: "image/gif" });
       setGifExport({ url: URL.createObjectURL(blob), size: bytes.length });
+    } catch (err) {
+      applyScene(frames[anim.cur] || frames[0]);
+      setGifExport({ error: true });
+    }
+  };
+  // Exporta la animación como vídeo (MP4 en iPad/Safari, WebM en otros): se fotografía cada tramo y se graba la reproducción.
+  const exportVideo = async () => {
+    const svgEl = svgRef.current;
+    const frames = anim.exportFrames();
+    if (!svgEl || frames.length < 2) return;
+    if (typeof window.MediaRecorder === "undefined") { setGifExport({ error: true, message: "Este navegador no permite grabar vídeo. Usa el GIF." }); return; }
+    const mime = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"].find((m) => window.MediaRecorder.isTypeSupported(m));
+    if (!mime) { setGifExport({ error: true, message: "Este navegador no permite grabar vídeo. Usa el GIF." }); return; }
+    setGifExport({ progress: 0 });
+    setSelectedZoneId(null);
+    setActiveObj(null);
+    try {
+      const vb = svgEl.viewBox.baseVal;
+      const w = Math.round((vb.width * 0.6) / 2) * 2, h = Math.round((vb.height * 0.6) / 2) * 2;
+      const nextPaint = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const grab = () => new Promise((resolve, reject) => {
+        const clone = svgEl.cloneNode(true);
+        clone.setAttribute("width", w);
+        clone.setAttribute("height", h);
+        clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+        const img = new Image();
+        img.onload = () => { const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d"); x.fillStyle = "#0b1220"; x.fillRect(0, 0, w, h); x.drawImage(img, 0, 0, w, h); resolve(c); };
+        img.onerror = reject;
+        img.src = "data:image/svg+xml;charset=utf-8;base64," + btoa(unescape(encodeURIComponent(new XMLSerializer().serializeToString(clone))));
+      });
+      const FPS = 15;
+      const total = SEGMENT_MS * (frames.length - 1);
+      const times = [];
+      for (let t = 0; t < total; t += 1000 / FPS) times.push(t);
+      times.push(total);
+      const shots = [];
+      for (let i = 0; i < times.length; i++) {
+        const { scene } = sceneAt(frames, times[i], 1);
+        applyScene(scene);
+        await nextPaint();
+        shots.push(await grab());
+        setGifExport({ progress: ((i + 1) / times.length) * 0.8 });
+      }
+      applyScene(frames[anim.cur] || frames[0]);
+      const rec = document.createElement("canvas");
+      rec.width = w; rec.height = h;
+      const rctx = rec.getContext("2d");
+      rctx.drawImage(shots[0], 0, 0);
+      const stream = rec.captureStream(FPS);
+      const chunks = [];
+      const mr = new window.MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2500000 });
+      mr.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+      const done = new Promise((r) => { mr.onstop = r; });
+      mr.start();
+      const hold = (ms) => new Promise((r) => setTimeout(r, ms));
+      await hold(300);
+      for (let i = 0; i < shots.length; i++) {
+        rctx.drawImage(shots[i], 0, 0);
+        setGifExport({ progress: 0.8 + ((i + 1) / shots.length) * 0.2 });
+        await hold(1000 / FPS);
+      }
+      await hold(400);
+      mr.stop();
+      await done;
+      const ext = mime.startsWith("video/mp4") ? "mp4" : "webm";
+      const blob = new Blob(chunks, { type: mime.split(";")[0] });
+      setGifExport({ url: URL.createObjectURL(blob), size: blob.size, video: true, ext });
     } catch (err) {
       applyScene(frames[anim.cur] || frames[0]);
       setGifExport({ error: true });
@@ -400,6 +480,16 @@ export default function EIIEditor() {
           const raw = { x: clamp(p.x - d.offX, -MARGIN + 20, VB_W + MARGIN - 20), y: clamp(p.y - d.offY, -MARGIN + 8, VB_H + MARGIN - 8) };
           return { ...g, ...snapToZoneCenter(raw.x, raw.y) };
         }));
+      } else if (d.type === "drawPen") {
+        // El Apple Pencil entrega varios puntos por evento: se usan todos para un trazo suave.
+        const evs = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
+        let pts = penPts.current;
+        for (const ev of evs.length ? evs : [e]) {
+          const pp = toSvgPoint(ev.clientX, ev.clientY);
+          const q = pts[pts.length - 1];
+          if (Math.hypot(pp.x - q[0], pp.y - q[1]) >= 2) pts = [...pts, [pp.x, pp.y]];
+        }
+        if (pts !== penPts.current) { penPts.current = pts; setPenDraft({ pts }); }
       } else if (d.type === "drawLine") {
         setLineDraft({ x1: d.startX, y1: d.startY, x2: p.x, y2: p.y });
       } else if (d.type === "drawMarker") {
@@ -444,6 +534,11 @@ export default function EIIEditor() {
           return null;
         });
       }
+      if (d && d.type === "drawPen") {
+        if (penPts.current.length >= 2) commitPen(penPts.current);
+        penPts.current = [];
+        setPenDraft(null);
+      }
       if (d && d.type === "drawLine") {
         setLineDraft((ld) => {
           if (ld && Math.hypot(ld.x2 - ld.x1, ld.y2 - ld.y1) >= 10) {
@@ -483,12 +578,75 @@ export default function EIIEditor() {
       window.removeEventListener("pointerup", onUp);
     };
   }, [toSvgPoint, nextZoneId, drawTool, lineStyle, lineCurve, markerShape, drawColor, nextLineId, nextMarkerId, viewMode, snapToZoneCenter]);
+  // --- Lápiz: trazo a mano alzada, con enderezado opcional de líneas casi rectas ---
+  const penCfg = useRef({});
+  penCfg.current = { recog: penRecog, open: penOpen, color: drawColor };
+  const simplifyPts = (pts, eps) => {
+    if (pts.length < 3) return pts;
+    const [x1, y1] = pts[0], [x2, y2] = pts[pts.length - 1];
+    const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+    let idx = -1, dmax = 0;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const dd = Math.abs((y2 - y1) * pts[i][0] - (x2 - x1) * pts[i][1] + x2 * y1 - y2 * x1) / len;
+      if (dd > dmax) { dmax = dd; idx = i; }
+    }
+    if (dmax <= eps) return [pts[0], pts[pts.length - 1]];
+    return [...simplifyPts(pts.slice(0, idx + 1), eps).slice(0, -1), ...simplifyPts(pts.slice(idx), eps)];
+  };
+  const commitPen = (rawPts) => {
+    const cfg = penCfg.current;
+    let L = 0;
+    for (let i = 1; i < rawPts.length; i++) L += Math.hypot(rawPts[i][0] - rawPts[i - 1][0], rawPts[i][1] - rawPts[i - 1][1]);
+    const chord = Math.hypot(rawPts[rawPts.length - 1][0] - rawPts[0][0], rawPts[rawPts.length - 1][1] - rawPts[0][1]);
+    if (L < 8) return;
+    const straight = cfg.recog && chord > 20 && chord / L > 0.93;
+    const pts = straight ? [rawPts[0], rawPts[rawPts.length - 1]] : simplifyPts(rawPts, 1.2);
+    penHist.current.push(JSON.stringify(sceneRef.current.pens));
+    const id = nextPenId.current++;
+    setPens((ps) => [...ps, { id, pts, color: cfg.color || "#facc15", arrow: cfg.open === "arrow", straight }]);
+  };
+  const penUndo = () => {
+    const h = penHist.current.pop();
+    if (!h) return;
+    setPens(JSON.parse(h));
+    setSelPenId(null);
+  };
+  const penClear = () => {
+    if (!sceneRef.current.pens.length) return;
+    penHist.current.push(JSON.stringify(sceneRef.current.pens));
+    setPens([]);
+    setSelPenId(null);
+  };
+  const penDelete = () => {
+    if (selPenId === null) return;
+    penHist.current.push(JSON.stringify(sceneRef.current.pens));
+    setPens((ps) => ps.filter((q) => q.id !== selPenId));
+    setSelPenId(null);
+  };
+  const penPath = (pts) => {
+    if (pts.length === 2) return `M${pts[0][0]} ${pts[0][1]}L${pts[1][0]} ${pts[1][1]}`;
+    let d = `M${pts[0][0]} ${pts[0][1]}`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2;
+      d += `Q${pts[i][0]} ${pts[i][1]} ${mx} ${my}`;
+    }
+    const l = pts[pts.length - 1];
+    return d + `L${l[0]} ${l[1]}`;
+  };
   const startCreate = (e) => {
     if (openPanel) setOpenPanel(null);
     if (drawTool === "line" || drawTool === "arrow" || drawTool === "zigzag") {
       const p = toSvgPoint(e.clientX, e.clientY);
       dragRef.current = { type: "drawLine", startX: p.x, startY: p.y };
       setLineDraft({ x1: p.x, y1: p.y, x2: p.x, y2: p.y });
+      return;
+    }
+    if (drawTool === "pen") {
+      const p = toSvgPoint(e.clientX, e.clientY);
+      dragRef.current = { type: "drawPen" };
+      setSelPenId(null);
+      penPts.current = [[p.x, p.y]];
+      setPenDraft({ pts: penPts.current });
       return;
     }
     if (drawTool === "marker") {
@@ -525,7 +683,7 @@ export default function EIIEditor() {
   };
   const addHalfFieldZone = () => {
     const id = nextZoneId;
-    setZones((zs) => [...zs, { id, x: 0, y: 0, w: VB_W / 2, h: VB_H }]);
+    setZones((zs) => [...zs, { id, x: viewMode === "half" && halfSide === "r" ? VB_W / 2 : 0, y: 0, w: VB_W / 2, h: VB_H }]);
     setSelectedZoneId(id);
     setNextZoneId((n) => n + 1);
   };
@@ -755,7 +913,7 @@ export default function EIIEditor() {
           maxTeamPlayers,
           playerTotal: players.length,
         },
-        data: { zones, players, goalkeepers, balls, miniGoals, lines, markers, materials, texts, frames: anim.exportFrames() },
+        data: { zones, players, goalkeepers, balls, miniGoals, lines, markers, materials, texts, pens, frames: anim.exportFrames() },
       };
       const newLib = [task, ...fresh];
       const ok = await persistLibrary(newLib);
@@ -798,7 +956,7 @@ export default function EIIEditor() {
                 maxTeamPlayers,
                 playerTotal: players.length,
               },
-              data: { zones, players, goalkeepers, balls, miniGoals, lines, markers, materials, texts, frames: anim.exportFrames() },
+              data: { zones, players, goalkeepers, balls, miniGoals, lines, markers, materials, texts, pens, frames: anim.exportFrames() },
             }
           : t
       );
@@ -822,6 +980,9 @@ export default function EIIEditor() {
     setMarkers(d.markers || []);
     setMaterials(d.materials || []);
     setTexts(d.texts || []);
+    setPens(d.pens || []);
+    nextPenId.current = Math.max(0, ...(d.pens || []).map((q) => q.id)) + 1;
+    penHist.current = [];
     anim.loadFrames(d.frames);
     setSelectedZoneId(null);
     setActiveObj(null);
@@ -943,6 +1104,9 @@ export default function EIIEditor() {
     setMaterials([]);
     setNextMaterialId(1);
     setTexts([]);
+    setPens([]);
+    penHist.current = [];
+    setSelPenId(null);
     setNextTextId(1);
     setEditingTextId(null);
     setDrawTool(null);
@@ -1015,6 +1179,7 @@ export default function EIIEditor() {
       ]
     : [];
   if (users === null || showNewRecoveryCode || !authedUser) return <AuthGate {...auth} />;
+  const passThru = ["line", "arrow", "zigzag", "marker", "pen"].includes(drawTool);
   const fieldDims = zoomVB ? [zoomVB.w, zoomVB.h] : halfMode ? [halfDispW, halfDispH] : [vbW, vbH];
   const fieldAR = Number((fieldDims[0] / fieldDims[1]).toFixed(4));
   // ---------- Enlace entre el boceto (SketchShell) y las funciones de la app ----------
@@ -1028,7 +1193,7 @@ export default function EIIEditor() {
   const sOff = "background:#fff;color:#0F172A;border-color:#D0D5DD;";
   const RON = "background:#101828;color:#fff";
   const F1 = (n) => String(+Number(n).toFixed(1)).replace(".", ",");
-  const skTool = drawing ? "sel" : ({ line: "line", arrow: "arrow", zigzag: "zig", marker: "mark", text: "text" }[drawTool] || "sel");
+  const skTool = drawing ? "sel" : ({ line: "line", arrow: "arrow", zigzag: "zig", marker: "mark", text: "text", pen: "pen" }[drawTool] || "sel");
   const skPanel = openPanel || "";
   const skComodin = skTeam === "c";
   const skRoleEff = skComodin ? "p" : skRole === "poseedor" ? "p" : "d";
@@ -1037,11 +1202,10 @@ export default function EIIEditor() {
   const pickTool = (k) => () => {
     setOpenPanel(null); setCxOpen(false); setDrawing(false);
     if (k === "sel") { setDrawTool(null); return; }
-    if (k === "pen") { setDrawTool(null); say("Lápiz: próximamente"); return; }
-    setDrawTool({ line: "line", arrow: "arrow", zig: "zigzag", mark: "marker", text: "text" }[k]);
+    setDrawTool({ line: "line", arrow: "arrow", zig: "zigzag", mark: "marker", text: "text", pen: "pen" }[k]);
   };
   const SK_TOOLS = ["sel", "line", "arrow", "zig", "mark", "text", "pen"];
-  const CXO = ["line", "arrow", "zig", "mark"].includes(skTool);
+  const CXO = ["line", "arrow", "zig", "mark", "pen"].includes(skTool);
   const skColors = [["Amarillo", "#FACC15"], ["Rojo", "#EF4444"], ["Azul", "#3B82F6"], ["Verde", "#22C55E"], ["Naranja", "#F97316"], ["Morado", "#A855F7"], ["Blanco", "#F8FAFC"], ["Negro", "#0F172A"]];
   const curColor = (activeMarker?.color || drawColor || "").toUpperCase();
   const pickColor = (c) => {
@@ -1072,6 +1236,13 @@ export default function EIIEditor() {
   const di = !major ? -1 : major <= 2 ? 0 : major <= 4 ? 1 : major <= 7 ? 2 : 3;
   const dz = effectiveSource === "marker" ? activeMarker : selectedZone;
   const zi = {
+    title: effectiveSource === "marker" ? "Subzona" : selectedZone ? `Zona ${selectedZone.id}` : "Sin zona",
+    dimEdit: effectiveSource !== "marker" && selectedZone ? {
+      w: dimDraft.w, h: dimDraft.h,
+      setW: (e) => setDimDraft((d) => ({ ...d, w: e.target.value })), setH: (e) => setDimDraft((d) => ({ ...d, h: e.target.value })),
+      commitW: () => commitDim("w"), commitH: () => commitDim("h"),
+      key: (e) => { if (e.key === "Enter") e.target.blur(); },
+    } : null,
     dim: dz ? F1(dz.w / SCALE) + " × " + F1(dz.h / SCALE) + " m" : "—", n: inZ.length, name: NM[zkey], badge: BG[zkey], demand: DM[zkey],
     areaS: dS ? Math.round(dS.areaM2).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".") : "—", eiiS: dS && dS.eii !== null ? F1(dS.eii) : "–", major, side: dS ? F1(dS.minSide) : "—",
     ny: cnt("yellow"), nb: cnt("blue"), nc: cnt("comodin"), atk: dS ? dS.poseedores : 0, def: dS ? dS.defensores : 0,
@@ -1110,7 +1281,7 @@ export default function EIIEditor() {
       toolLabel: ({ line: "Línea", arrow: "Flecha", zig: "Zigzag", mark: "Zona", text: "Texto" })[skTool] || "Herramientas",
     },
     pickT: Object.fromEntries(SK_TOOLS.map((k) => [k, pickTool(k)])),
-    tst: Object.fromEntries(SK_TOOLS.map((k) => [k, skTool === k && k !== "pen" ? "background:#101828;color:#fff;border-color:#101828" : ""])),
+    tst: Object.fromEntries(SK_TOOLS.map((k) => [k, skTool === k ? "background:#101828;color:#fff;border-color:#101828" : ""])),
     pickTools: () => setOpenPanel(openPanel === "tools" ? null : "tools"),
     pickTeams: () => setOpenPanel(openPanel === "teams" ? null : "teams"),
     pickLeg: () => setOpenPanel(openPanel === "leg" ? null : "leg"),
@@ -1122,7 +1293,7 @@ export default function EIIEditor() {
     zt: { draw: () => { setOpenPanel(null); setDrawTool(null); setDrawing(true); say("Manual: arrastra en el campo para dibujar una zona"); }, dup: () => { setOpenPanel(null); duplicateZone(); } },
     vw: {
       opts: [["full", "Completo"], ["half", "½ campo"], ["zone", "Zona"], ["grass", "Solo césped"]].map(([k, label]) => ({ label, pick: goView(k), style: viewNow === k ? skOn : skOff })),
-      isHalf: false, sides: [],
+      isHalf: viewNow === "half", sides: [["l", "Izquierda"], ["r", "Derecha"]].map(([k, label]) => ({ label, pick: () => setHalfSide(k), style: halfSide === k ? skOn : skOff })),
       pickFull: () => { setOpenPanel(null); addFullFieldZone(); say("Zona: campo completo"); },
       pickHalf: () => { setOpenPanel(null); addHalfFieldZone(); say("Zona: ½ campo"); },
     },
@@ -1136,7 +1307,7 @@ export default function EIIEditor() {
       playLabel: anim.playing ? "Parar" : "Reproducir",
       icon: anim.playing ? "M6 5h4v14H6zM14 5h4v14h-4z" : "M7 4l13 8-13 8z",
       togglePlay: () => (anim.playing ? anim.stop() : anim.play()),
-      add: anim.addFrame, del: anim.removeFrame, loop: anim.loop, toggleLoop: () => anim.setLoop(!anim.loop), exportGif,
+      add: anim.addFrame, del: anim.removeFrame, loop: anim.loop, toggleLoop: () => anim.setLoop(!anim.loop), exportGif, exportVideo,
       speeds: [[0.5, "×0,5"], [1, "×1"], [2, "×2"]].map(([n, label]) => ({ label, pick: () => anim.setSpeed(n), style: anim.speed === n ? skOn : skOff })),
       eii: stats && stats.eii !== null ? Math.round(stats.eii) : "–", count: stats ? stats.inside.length : 0,
       frames: frameList.map((sc, i) => ({
@@ -1150,7 +1321,7 @@ export default function EIIEditor() {
       style: "position:absolute;z-index:40;top:0;right:0;bottom:0;width:min(450px,94%);background:#fff;border-left:1px solid #E2E4DE;box-shadow:-12px 0 40px rgba(15,23,42,.18);padding:16px;overflow:auto;transition:transform .26s ease;box-sizing:border-box;" + (dataOpen ? "transform:none" : "transform:translateX(104%);visibility:hidden"),
     },
     cx: {
-      open: CXO, color: ["line", "arrow", "zig"].includes(skTool), mark: skTool === "mark",
+      open: CXO, color: ["line", "arrow", "zig", "pen"].includes(skTool), mark: skTool === "mark",
       toggle: () => setCxOpen((o) => !o), label: cxOpen ? "Opciones ▴" : "Opciones ▾",
       btn: cxOpen ? "background:#101828;color:#fff;border-color:#101828" : "",
       style: "position:absolute;top:52px;right:12px;width:min(620px,calc(100% - 24px));max-height:calc(100% - 70px);overflow:auto;z-index:25;background:#fff;border:1px solid #E2E4DE;border-radius:14px;box-shadow:0 14px 40px rgba(15,23,42,.22);box-sizing:border-box;" + (CXO && cxOpen ? "" : "display:none"),
@@ -1167,8 +1338,14 @@ export default function EIIEditor() {
       mcA: String(!!activeMarker?.countsData), mcTg: toggleMarkerCountsData, mcCk: activeMarker?.countsData ? "✓" : "",
       mcBox: activeMarker?.countsData ? "background:#0B6B45;color:#fff;border:1px solid #0B6B45" : "background:#fff;border:1px solid #98A2B3",
     },
-    pen: { on: false, recLabel: "", recStyle: "", toggleRec: () => {}, opens: [], undo: () => {}, clear: () => {} },
-    ps: { del: () => {}, delOn: false },
+    pen: {
+      on: skTool === "pen", msg: "",
+      recLabel: penRecog ? "✓ Reconocer formas" : "Reconocer formas", recStyle: penRecog ? "background:#101828;color:#fff;border-color:#101828" : "background:#fff;color:#0F172A",
+      toggleRec: () => setPenRecog((r) => !r),
+      opens: [["line", "Línea"], ["arrow", "Flecha"]].map(([k, label]) => ({ label, pick: () => setPenOpen(k), style: penOpen === k ? skOn : skOff })),
+      undo: penUndo, clear: penClear,
+    },
+    ps: { del: penDelete, delOn: selPenId !== null },
     sel: {
       teamName: skTm[0], pos: skPos, comodin: skComodin, gk: skPos === "PT",
       pvStyle: "background:radial-gradient(circle at 35% 28%," + skMix(skTm[1], 0.45) + "," + skTm[1] + " 55%," + skMix(skTm[1], -0.32) + ");color:" + skTm[2] + ";box-shadow:0 0 0 2.5px #fff,0 0 0 5.5px " + skRing,
@@ -1186,6 +1363,18 @@ export default function EIIEditor() {
     toast: { on: !!toastMsg, t: toastMsg },
   };
   const acctBtn = { display: "block", width: "100%", textAlign: "left", padding: "9px 10px", border: 0, background: "transparent", fontSize: 13, color: "#0F172A", borderRadius: 8, cursor: "pointer" };
+  if (showLibrary) {
+    return (
+      <>
+        <LibraryPage
+          library={library} loaded={libraryLoaded} loadError={libraryLoadError} error={libError} thresholds={thresholds} initials={initials}
+          onRetry={reloadLibrary} onOpen={(t) => { loadTask(t); setShowLibrary(false); }} onRename={renameTask} onDelete={deleteTask}
+          onBack={() => setShowLibrary(false)} onNew={() => { reset(); setShowLibrary(false); }}
+        />
+        {showUserAdmin && <UserAdminModal {...auth} />}
+      </>
+    );
+  }
   return (
     <>
       <style>{`
@@ -1215,214 +1404,23 @@ export default function EIIEditor() {
         .text-rose-300, .text-rose-400 { color: #EF4444 !important; }
         .bg-rose-700, .hover\\:bg-rose-700:hover { background-color: #EF4444 !important; }
       `}</style>
-      <div style={{ position: "fixed", left: 0, right: 0, top: 60, zIndex: 60 }}>
       {showSaveForm && (
-        <div className="shrink-0 px-3 py-2 bg-slate-900/80 border-b border-slate-800 flex flex-wrap items-center gap-2 text-xs">
-          {loadedTask && (
-            <>
-              <span className="text-slate-400">Editando "<b className="text-slate-200">{loadedTask.name}</b>":</span>
-              <button onClick={overwriteCurrentTask} disabled={libBusy} className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-medium disabled:opacity-50">
-                {libBusy ? "Guardando…" : "Sobrescribir cambios"}
-              </button>
-              <span className="text-slate-600">o</span>
-            </>
-          )}
-          <span className="text-slate-400">{loadedTask ? "Guardar como nueva:" : "Nombre de la tarea:"}</span>
-          <input
-            type="text" autoFocus value={saveNameDraft}
-            onChange={(e) => setSaveNameDraft(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") saveCurrentTask(); }}
-            placeholder={`Tarea ${new Date().toLocaleDateString("es-ES")}`}
-            className="flex-1 max-w-xs bg-slate-800 border border-slate-700 rounded px-2 py-1 text-slate-100"
-          />
-          <button onClick={saveCurrentTask} disabled={libBusy} className="px-2.5 py-1 rounded-md bg-slate-700 hover:border-emerald-600 text-slate-200 font-medium disabled:opacity-50">
-            {libBusy ? "Guardando…" : "Guardar como nueva"}
-          </button>
-          <button onClick={() => setShowSaveForm(false)} className="text-slate-400 hover:text-slate-200">✕</button>
-        </div>
+        <SaveDialog loadedTask={loadedTask} name={saveNameDraft} setName={setSaveNameDraft} busy={libBusy} error={libError} onSave={saveCurrentTask} onOverwrite={overwriteCurrentTask} onClose={() => setShowSaveForm(false)} />
       )}
       {editingTextId !== null && (
-        <div className="shrink-0 px-3 py-2 bg-slate-900/80 border-b border-slate-800 flex items-center gap-2 text-xs">
-          <span className="text-slate-400">Texto:</span>
-          <input
-            type="text" autoFocus value={editTextDraft}
-            onChange={(e) => setEditTextDraft(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") commitEditText(); }}
-            className="flex-1 max-w-xs bg-slate-800 border border-slate-700 rounded px-2 py-1 text-slate-100"
-          />
-          <button onClick={commitEditText} className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-medium">Aceptar</button>
-          <button onClick={() => setEditingTextId(null)} className="text-slate-400 hover:text-slate-200">✕</button>
-        </div>
+        <TextDialog value={editTextDraft} setValue={setEditTextDraft} onOk={commitEditText} onClose={() => setEditingTextId(null)} />
       )}
       {editingPlayerPosId !== null && (
-        <div className="shrink-0 px-3 py-2 bg-slate-900/80 border-b border-slate-800 flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-slate-400">Posición:</span>
-          {POSITIONS.map((pp) => (
-            <button key={pp} onClick={() => setPlayerPos(pp)} className={`px-2.5 py-1 rounded-md border font-semibold ${players.find((q) => q.id === editingPlayerPosId)?.pos === pp ? "bg-emerald-600 border-emerald-500 text-white" : "bg-slate-800 border-slate-700 text-slate-200 hover:border-slate-500"}`}>{pp}</button>
-          ))}
-          <button onClick={() => setPlayerPos("")} className="px-2.5 py-1 rounded-md border bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-500">Sin posición</button>
-          <button onClick={() => setEditingPlayerPosId(null)} className="text-slate-400 hover:text-slate-200 ml-1">✕</button>
-        </div>
+        <PosDialog positions={POSITIONS} current={players.find((q) => q.id === editingPlayerPosId)?.pos} onPick={setPlayerPos} onClose={() => setEditingPlayerPosId(null)} />
       )}
-      {showSettings && (
-        <div className="shrink-0 px-3 py-2 bg-slate-900/80 border-b border-slate-800 flex flex-wrap items-center gap-4 text-xs">
-          <span className="text-slate-500">Recorrido lineal mínimo (lado corto):</span>
-          <label className="flex items-center gap-1.5">HSR≥<input type="number" value={thresholds.minDistHSR} onChange={(e) => setThresholds((t) => ({ ...t, minDistHSR: Number(e.target.value) }))} className="w-14 bg-slate-800 border border-slate-700 rounded px-1.5 py-0.5 font-mono" /> m</label>
-          <label className="flex items-center gap-1.5">Sprint≥<input type="number" value={thresholds.minDistSprint} onChange={(e) => setThresholds((t) => ({ ...t, minDistSprint: Number(e.target.value) }))} className="w-14 bg-slate-800 border border-slate-700 rounded px-1.5 py-0.5 font-mono" /> m</label>
-          <label className="flex items-center gap-1.5">Vel.máx≥<input type="number" value={thresholds.minDistVelMax} onChange={(e) => setThresholds((t) => ({ ...t, minDistVelMax: Number(e.target.value) }))} className="w-14 bg-slate-800 border border-slate-700 rounded px-1.5 py-0.5 font-mono" /> m</label>
-        </div>
-      )}
-      </div>
-      {gifExport && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => { if (!("progress" in gifExport)) closeGif(); }}>
-          <div className="bg-slate-900 rounded-lg border border-slate-700 max-w-full max-h-full flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-3 py-2 border-b border-slate-800">
-              <span className="text-sm font-medium text-slate-200">
-                {"progress" in gifExport ? `Generando GIF… ${Math.round(gifExport.progress * 100)}%` : gifExport.error ? "No se pudo generar el GIF" : `Animación GIF · ${(gifExport.size / 1048576).toFixed(1)} MB`}
-              </span>
-              {!("progress" in gifExport) && <button onClick={closeGif} className="text-slate-400 hover:text-slate-200">✕</button>}
-            </div>
-            <div className="p-3 overflow-auto flex flex-col items-center gap-3 min-h-[120px] justify-center">
-              {"progress" in gifExport && <div className="w-64 h-2 bg-slate-800 rounded"><div className="h-2 bg-emerald-500 rounded" style={{ width: `${Math.round(gifExport.progress * 100)}%` }} /></div>}
-              {gifExport.url && (
-                <>
-                  <img src={gifExport.url} alt="Animación" className="max-w-full max-h-[60vh]" />
-                  <a href={gifExport.url} download="animacion.gif" className="px-3 py-2 rounded-md bg-emerald-600 text-white text-sm">Descargar GIF</a>
-                  <span className="text-[11px] text-slate-400">También puedes mantener pulsada la imagen para guardarla o compartirla.</span>
-                </>
-              )}
-              {gifExport.error && <span className="text-sm text-slate-300">Inténtalo de nuevo. Si falla otra vez, prueba con menos fotogramas.</span>}
-            </div>
-          </div>
-        </div>
-      )}
+      {showSettings && <SettingsDialog thresholds={thresholds} setThresholds={setThresholds} onClose={() => setShowSettings(false)} />}
+      {gifExport && <GifDialog g={gifExport} onClose={() => { if (!("progress" in gifExport)) closeGif(); }} />}
       {rolePrompt && (() => {
-        const p = players.find((q) => q.id === rolePrompt.id);
-        const teamLabel = p ? (TEAMS.find((t) => t.key === p.team)?.label || p.team) : "";
-        const next = p && p.role === "poseedor" ? "Defensa" : "Ataque";
-        return (
-          <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={() => setRolePrompt(null)}>
-            <div className="bg-slate-900 border border-slate-700 rounded-lg p-4 w-72 space-y-2" onClick={(e) => e.stopPropagation()}>
-              <p className="text-sm text-slate-200 font-medium">Cambiar a {next}</p>
-              <p className="text-[11px] text-slate-400">Se aplica desde este fotograma en adelante.</p>
-              <button onClick={() => applyRoleChange("one")} className="w-full px-3 py-2 rounded-md bg-emerald-600 text-white text-sm">Solo este jugador</button>
-              <button onClick={() => applyRoleChange("team")} className="w-full px-3 py-2 rounded-md bg-slate-700 text-slate-100 text-sm">Todo el equipo {teamLabel}</button>
-              <button onClick={() => applyRoleChange(null)} className="w-full px-3 py-2 rounded-md bg-slate-800 text-slate-300 text-sm">Cancelar</button>
-            </div>
-          </div>
-        );
+        const rp = players.find((q) => q.id === rolePrompt.id);
+        const teamLabel = rp ? (TEAMS.find((t) => t.key === rp.team)?.label || rp.team) : "";
+        return <RoleDialog next={rp && rp.role === "poseedor" ? "Defensa" : "Ataque"} teamLabel={teamLabel} onApply={applyRoleChange} />;
       })()}
-      {pngUrl && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => setPngUrl(null)}>
-          <div className="bg-slate-900 rounded-lg border border-slate-700 max-w-full max-h-full flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-3 py-2 border-b border-slate-800">
-              <span className="text-sm font-medium text-slate-200">
-                {pngUrl === "loading" ? "Generando imagen…" : pngUrl === "error" ? "Error al generar" : "Vista previa PNG"}
-              </span>
-              <button onClick={() => setPngUrl(null)} className="text-slate-400 hover:text-slate-200">✕</button>
-            </div>
-            <div className="p-3 overflow-auto flex items-center justify-center min-h-[200px]">
-              {pngUrl === "loading" && <span className="text-slate-400 text-sm">Un momento…</span>}
-              {pngUrl === "error" && <span className="text-rose-300 text-sm">No se pudo generar la imagen. Prueba de nuevo.</span>}
-              {pngUrl !== "loading" && pngUrl !== "error" && (
-                <img src={pngUrl} alt="Vista previa de la tarea" className="max-w-full max-h-[65vh] object-contain rounded" />
-              )}
-            </div>
-            {pngUrl !== "loading" && pngUrl !== "error" && (
-              <div className="px-3 py-2 border-t border-slate-800 flex items-center gap-3">
-                <a
-                  href={pngUrl}
-                  download={`tarea-eii-${Date.now()}.png`}
-                  className="px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium"
-                >
-                  Descargar PNG
-                </a>
-                <span className="text-[10px] text-slate-500">Si no descarga solo, mantén pulsado sobre la imagen y elige "Guardar imagen".</span>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-      {showLibrary && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => setShowLibrary(false)}>
-          <div className="bg-slate-900 rounded-lg border border-slate-700 w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
-              <span className="text-sm font-semibold text-emerald-400">Biblioteca de tareas</span>
-              <button onClick={() => setShowLibrary(false)} className="text-slate-400 hover:text-slate-200">✕</button>
-            </div>
-            <div className="px-4 py-2.5 border-b border-slate-800 flex flex-wrap items-center gap-3 text-xs">
-              <label className="flex items-center gap-1.5">
-                <span className="text-slate-400">Demanda</span>
-                <select value={libFilter.demand} onChange={(e) => setLibFilter((f) => ({ ...f, demand: e.target.value }))} className="bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-slate-100">
-                  <option value="all">Todas</option>
-                  <option value="fuerza">Fuerza</option>
-                  <option value="resistencia">Resistencia</option>
-                  <option value="velocidad">Velocidad</option>
-                  <option value="recuperatorio">Recuperatorio</option>
-                </select>
-              </label>
-              <label className="flex items-center gap-1.5">
-                <span className="text-slate-400">Jug/equipo ≥</span>
-                <input type="number" value={libFilter.minPlayers} onChange={(e) => setLibFilter((f) => ({ ...f, minPlayers: e.target.value }))} className="w-14 bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
-              </label>
-              <label className="flex items-center gap-1.5">
-                <span className="text-slate-400">≤</span>
-                <input type="number" value={libFilter.maxPlayers} onChange={(e) => setLibFilter((f) => ({ ...f, maxPlayers: e.target.value }))} className="w-14 bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
-              </label>
-              {libError && <span className="text-rose-400 text-[10px] ml-auto">{libError}</span>}
-            </div>
-            <div className="overflow-y-auto flex-1 p-3 space-y-2">
-              {!libraryLoaded && !libraryLoadError && <p className="text-xs text-slate-500 text-center py-6">Cargando biblioteca…</p>}
-              {libraryLoadError && (
-                <div className="text-xs text-center py-6">
-                  <p className="text-rose-400 mb-2">No se pudo cargar la biblioteca desde el servidor.</p>
-                  <p className="text-slate-500 mb-3">No se muestra como vacía a propósito: guardar ahora podría borrar tareas que sí existen. Reintenta antes de guardar o borrar nada.</p>
-                  <button onClick={reloadLibrary} className="px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-medium">Reintentar</button>
-                </div>
-              )}
-              {libraryLoaded && filteredLibrary.length === 0 && (
-                <p className="text-xs text-slate-500 text-center py-6">
-                  {library.length === 0 ? "Todavía no has guardado ninguna tarea." : "Ninguna tarea coincide con estos filtros."}
-                </p>
-              )}
-              {filteredLibrary.map((t) => (
-                <div key={t.id} className="rounded-lg border border-slate-800 bg-slate-800/40 p-3 flex items-center gap-3">
-                  <div className="flex-1 min-w-0">
-                    {renamingTaskId === t.id ? (
-                      <div className="flex items-center gap-1.5 mb-1">
-                        <input
-                          autoFocus value={renameDraft}
-                          onChange={(e) => setRenameDraft(e.target.value)}
-                          onKeyDown={(e) => { if (e.key === "Enter") { renameTask(t.id, renameDraft); setRenamingTaskId(null); } }}
-                          className="flex-1 bg-slate-900 border border-slate-600 rounded px-2 py-1 text-sm text-slate-100"
-                        />
-                        <button onClick={() => { renameTask(t.id, renameDraft); setRenamingTaskId(null); }} className="text-emerald-400 text-xs font-medium shrink-0">Guardar</button>
-                        <button onClick={() => setRenamingTaskId(null)} className="text-slate-500 text-xs shrink-0">Cancelar</button>
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-1.5">
-                        <div className="text-sm font-medium text-slate-100 truncate">{t.name}</div>
-                        <button onClick={() => { setRenamingTaskId(t.id); setRenameDraft(t.name); }} className="text-slate-500 hover:text-slate-300 shrink-0 text-xs">✎</button>
-                      </div>
-                    )}
-                    <div className="text-[10px] text-slate-500 mt-0.5">
-                      {new Date(t.savedAt).toLocaleDateString("es-ES")} · {t.summary.zoneCount} zona{t.summary.zoneCount !== 1 ? "s" : ""} · {t.summary.dims.join(", ") || "—"} · {t.summary.playerTotal} jugadores
-                    </div>
-                    <div className="flex flex-wrap gap-1 mt-1.5">
-                      {t.summary.demands.length === 0 && <span className="text-[10px] text-slate-600">Sin demanda calculada</span>}
-                      {t.summary.demands.map((d) => (
-                        <span key={d} className="text-[10px] px-1.5 py-0.5 rounded text-white" style={{ background: QUADRANT_COLOR[d] }}>{QUADRANT_LABEL[d]}</span>
-                      ))}
-                    </div>
-                  </div>
-                  <button onClick={() => loadTask(t)} className="px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium shrink-0">Cargar</button>
-                  <button onClick={() => deleteTask(t.id)} className="px-2 py-1.5 rounded-md bg-slate-700 hover:bg-rose-700 text-slate-200 text-xs shrink-0">✕</button>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+      {pngUrl && <PngDialog url={pngUrl} onClose={() => setPngUrl(null)} />}
       {showUserAdmin && <UserAdminModal {...auth} />}
       <SketchShell v={sv} slot={{ field: (
         <div style={{ flex: "1 1 0", minHeight: 0, position: "relative", display: "flex", alignItems: "center", justifyContent: "center", containerType: "size", background: "#E9ECE6" }}>
@@ -1536,7 +1534,7 @@ export default function EIIEditor() {
                         );
                       })}
                       {/* Etiqueta tipo pastilla (como en el boceto), siempre horizontal aunque la vista esté girada. */}
-                      <g transform={halfMode ? `rotate(-90 ${pillX + pillW / 2} ${pillCy})` : undefined} pointerEvents="none">
+                      <g transform={halfMode ? `rotate(${halfRot} ${pillX + pillW / 2} ${pillCy})` : undefined} pointerEvents="none">
                         <rect x={pillX} y={pillY} width={pillW} height={pillH} rx={13} fill="#0F172A" />
                         <text x={pillX + pillW / 2} y={pillCy + 4} textAnchor="middle" fill="#fff" fontSize="11.5" fontWeight="600" fontFamily="Inter, sans-serif">{labelText}</text>
                       </g>
@@ -1581,7 +1579,7 @@ export default function EIIEditor() {
                     <g key={m.id}>
                       <MarkerShape shape={m.shape || "rect"} x={m.x} y={m.y} w={m.w} h={m.h} color={m.color || "#f97316"} rotation={m.rotation || 0} onPointerDown={drawTool ? undefined : startMoveMarker(m)} />
                       {mStats && (
-                        <g transform={halfMode ? `rotate(-90 ${mPillCx} ${mPillCy})` : undefined}>
+                        <g transform={halfMode ? `rotate(${halfRot} ${mPillCx} ${mPillCy})` : undefined}>
                           <clipPath id={`mclip-${m.id}`}>
                             <rect x={m.x + 3} y={m.y + 3} width={mPillW} height={mPillH} rx={3} />
                           </clipPath>
@@ -1673,8 +1671,18 @@ export default function EIIEditor() {
                     <line x1={lineDraft.x1} y1={lineDraft.y1} x2={lineDraft.x2} y2={lineDraft.y2} stroke={drawColor} strokeWidth={3.5} strokeLinecap="round" opacity={0.8} strokeDasharray={dash} markerEnd={markerEnd} />
                   );
                 })()}
+                {pens.map((q) => (
+                  <g key={q.id} style={{ pointerEvents: drawTool ? "none" : undefined, cursor: "pointer" }} onPointerDown={(e) => { if (drawTool) return; e.stopPropagation(); setSelPenId(q.id); setSelectedZoneId(null); setActiveObj(null); }}>
+                    <path d={penPath(q.pts)} fill="none" stroke="#fff" strokeOpacity={selPenId === q.id ? 0.35 : 0} strokeWidth={12} strokeLinecap="round" strokeLinejoin="round" />
+                    <path d={penPath(q.pts)} fill="none" stroke={q.color} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" markerEnd={q.arrow ? `url(#arrowhead-${q.color.replace("#", "")})` : undefined} />
+                    <path d={penPath(q.pts)} fill="none" stroke="transparent" strokeWidth={22} strokeLinecap="round" strokeLinejoin="round" />
+                  </g>
+                ))}
+                {penDraft && penDraft.pts.length > 1 && (
+                  <path d={penPath(penDraft.pts)} fill="none" stroke={drawColor} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />
+                )}
                 {materials.map((m) => (
-                  <g key={m.id} onPointerDown={startMoveMaterial(m.id)} style={{ cursor: "grab" }}>
+                  <g key={m.id} onPointerDown={startMoveMaterial(m.id)} style={{ cursor: passThru ? "inherit" : "grab", pointerEvents: passThru ? "none" : undefined }}>
                     {m.type === "cone" && <ConeArt x={m.x} y={m.y} color={m.color || "#f97316"} rotation={m.rotation || 0} />}
                     {m.type === "pole" && <PoleArt x={m.x} y={m.y} color={m.color || "#ef4444"} rotation={m.rotation || 0} />}
                     {m.type === "biggoal" && <BigGoalArt x={m.x} y={m.y} rotation={m.rotation || 0} />}
@@ -1695,7 +1703,7 @@ export default function EIIEditor() {
                   </g>
                 ))}
                 {miniGoals.map((g) => (
-                  <g key={g.id} onPointerDown={startMoveGoal(g.id)} style={{ cursor: "grab" }}>
+                  <g key={g.id} onPointerDown={startMoveGoal(g.id)} style={{ cursor: passThru ? "inherit" : "grab", pointerEvents: passThru ? "none" : undefined }}>
                     <MiniGoalArt x={g.x} y={g.y} rotation={g.rotation || 0} />
                     {isActive("goal", g.id) && (
                       <>
@@ -1706,7 +1714,7 @@ export default function EIIEditor() {
                   </g>
                 ))}
                 {balls.map((b) => (
-                  <g key={b.id} onPointerDown={startMoveBall(b.id)} style={{ cursor: "grab" }}>
+                  <g key={b.id} onPointerDown={startMoveBall(b.id)} style={{ cursor: passThru ? "inherit" : "grab", pointerEvents: passThru ? "none" : undefined }}>
                     <BallArt x={b.x} y={b.y} />
                     {isActive("ball", b.id) && (
                       <text x={b.x} y={b.y - 12} textAnchor="middle" fontSize="12" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); removeBall(b.id); }} style={{ cursor: "pointer" }}>✕</text>
@@ -1714,9 +1722,9 @@ export default function EIIEditor() {
                   </g>
                 ))}
                 {players.map((p) => (
-                  <g key={p.id}>
+                  <g key={p.id} style={passThru ? { pointerEvents: "none" } : undefined}>
                     <PlayerToken
-                      x={p.x} y={p.y} team={p.team} role={p.role} label={p.pos} jersey={tokenStyle === "jersey"} rot={halfMode ? -90 : 0}
+                      x={p.x} y={p.y} team={p.team} role={p.role} label={p.pos} jersey={tokenStyle === "jersey"} rot={halfMode ? halfRot : 0}
                       onBodyDown={startMovePlayer(p.id)}
                       onRingDown={(e) => { e.stopPropagation(); toggleRolePlayer(p.id); }}
                       ringCursor={p.team === "comodin" ? "default" : "pointer"}
@@ -1730,16 +1738,16 @@ export default function EIIEditor() {
                   </g>
                 ))}
                 {goalkeepers.map((k) => (
-                  <g key={k.id}>
+                  <g key={k.id} style={passThru ? { pointerEvents: "none" } : undefined}>
                     <PlayerToken
-                      x={k.x} y={k.y} team="keeper" role={null} label="PT" jersey={tokenStyle === "jersey"} rot={halfMode ? -90 : 0}
+                      x={k.x} y={k.y} team="keeper" role={null} label="PT" jersey={tokenStyle === "jersey"} rot={halfMode ? halfRot : 0}
                       onBodyDown={startMoveKeeper(k.id)}
                     />
                     <text x={k.x} y={k.y - 24} textAnchor="middle" fontSize="14" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); removeGoalkeeper(k.id); }} style={{ cursor: "pointer" }}>{isActive("keeper", k.id) ? "✕" : ""}</text>
                   </g>
                 ))}
                 {texts.map((t) => (
-                  <g key={t.id}>
+                  <g key={t.id} style={passThru ? { pointerEvents: "none" } : undefined}>
                     <text
                       x={t.x} y={t.y}
                       fontSize="20" fontWeight="700" fill={t.color || "#facc15"} fontFamily="sans-serif"
