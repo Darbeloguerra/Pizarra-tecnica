@@ -2,12 +2,23 @@ import { useState, useEffect } from "react";
 import { apiGet, apiPost } from "../lib/backend";
 import { apiGetWithRetry, fetchFreshListOrNull } from "./api.js";
 
+const SESSION_KEY = "pizarra.session.v1";
+const SESSION_DAYS = 30;
+
 // Usuarios con PIN, sesión iniciada, código de recuperación y administración de usuarios.
 // Devuelve el estado y las acciones; la interfaz vive en screens/AuthGate.jsx y en el modal de usuarios.
 export default function useAuth() {
   const [users, setUsers] = useState(null);
   const [usersLoadError, setUsersLoadError] = useState(false);
-  const [authedUser, setAuthedUser] = useState(null);
+  const [authedUser, setAuthedUserRaw] = useState(null);
+  // La sesión se recuerda en este navegador (solo el id del usuario, nunca el PIN) para que recargar la página no obligue a entrar de nuevo.
+  const setAuthedUser = (u) => {
+    setAuthedUserRaw(u);
+    try {
+      if (u) localStorage.setItem(SESSION_KEY, JSON.stringify({ id: u.id, at: Date.now() }));
+      else localStorage.removeItem(SESSION_KEY);
+    } catch (e) { /* almacenamiento bloqueado: se pedirá el PIN como antes */ }
+  };
   const [pinInput, setPinInput] = useState("");
   const [authError, setAuthError] = useState("");
   const [setupNameDraft, setSetupNameDraft] = useState("");
@@ -34,7 +45,16 @@ export default function useAuth() {
     (async () => {
       try {
         const list = await apiGetWithRetry("getUsers", 3);
-        setUsers(Array.isArray(list) ? list : []);
+        const arr = Array.isArray(list) ? list : [];
+        setUsers(arr);
+        try {
+          const ses = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+          const u = ses && arr.find((x) => x.id === ses.id);
+          if (u && Date.now() - (ses.at || 0) < SESSION_DAYS * 86400000) {
+            setAuthedUserRaw((prev) => prev || u);
+            localStorage.setItem(SESSION_KEY, JSON.stringify({ id: u.id, at: Date.now() }));
+          } else if (ses) localStorage.removeItem(SESSION_KEY);
+        } catch (e) { /* sesión ilegible: se ignora */ }
       } catch (err) {
         setUsersLoadError(true);
       }
