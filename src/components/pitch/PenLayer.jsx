@@ -4,7 +4,7 @@ import K from "../../calc/penKit.js";
 const MARK = "#FACC15";
 const arrowId = (c) => `url(#arrowhead-${(c || MARK).toLowerCase().replace("#", "")})`;
 
-export default function PenLayer({ shapes, selId, menuId, ink, inkHold, inkColor, interactive, hitShapes, players, zoneCol, onShapeDown, onHandle, onLabel, onPickEii, onDelete }) {
+export default function PenLayer({ shapes, selId, menuId, ink, inkHold, inkColor, interactive, hitShapes, players, zoneCol, onShapeDown, onHandle, onLabel, onPickEii, onDelete, onToggle }) {
   const statsOf = (s) => {
     const a = K.area(s) / 100;
     const n = players.filter((p) => K.inside(s, [p.x, p.y])).length;
@@ -107,6 +107,22 @@ export default function PenLayer({ shapes, selId, menuId, ink, inkHold, inkColor
             <g key={lab} style={{ cursor: "pointer" }} onPointerDown={(e) => onPickEii(s.id, !!v, e)}>
               <rect x={x} y={y + i * 34} width={170} height={30} rx={10} fill="#fff" stroke={act ? "#0B6B45" : "#D0D5DD"} strokeWidth={act ? 2.5 : 1.2} />
               <text x={x + 14} y={y + i * 34 + 19} fontSize={13} fontWeight={600} fill="#0F172A" fontFamily="Inter,sans-serif">{(act ? "✓ " : "") + lab}</text>
+            </g>
+          );
+        });
+      })()}
+      {interactive && sel && K.isLine(sel) && (() => {
+        const mx = (sel.s[0] + sel.e[0]) / 2, my = (sel.s[1] + sel.e[1]) / 2;
+        const items = [[sel.dash ? "Discontinua" : "Continua", "dash", 96], [sel.arrow ? "Con punta" : "Sin punta", "arrow", 84]];
+        const total = items.reduce((a, i) => a + i[2] + 6, -6);
+        let x = mx - total / 2;
+        const y = Math.max(my, sel.s[1], sel.e[1]) + 26;
+        return items.map(([lab, k, w]) => {
+          const px = x; x += w + 6;
+          return (
+            <g key={k} style={{ cursor: "pointer" }} onPointerDown={(e) => onToggle(sel.id, k, e)}>
+              <rect x={px} y={y} width={w} height={26} rx={13} fill="#fff" stroke="#D0D5DD" strokeWidth={1.2} />
+              <text x={px + w / 2} y={y + 17} textAnchor="middle" fontSize={12} fontWeight={600} fill="#0F172A" fontFamily="Inter,sans-serif">{lab}</text>
             </g>
           );
         });
