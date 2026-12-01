@@ -83,9 +83,6 @@ export default function EIIEditor() {
     showChangePin,
     setShowChangePin,
     reloadUsers,
-    persistUsers,
-    generateRecoveryCode,
-    generateUniquePin,
     createFirstAdmin,
     tryLogin,
     addUser,
@@ -431,7 +428,7 @@ export default function EIIEditor() {
       }
     })();
   };
-  useEffect(() => { reloadLibrary(); }, []);
+  useEffect(() => { if (authedUser) reloadLibrary(); }, [authedUser?.id]);
   useEffect(() => {
     const onMove = (e) => {
       if (!dragRef.current) return;
