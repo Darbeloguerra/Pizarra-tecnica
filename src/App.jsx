@@ -5,6 +5,10 @@ import {
   PITCH_W_M, PITCH_H_M, SCALE, VB_W, VB_H, PLAYER_R, MIN_ZONE_PX, MARGIN_M, MARGIN, GRID, CENTER_SNAP,
   QUADRANT_COLOR, QUADRANT_LABEL, NEUTRAL_COLOR, COLOR_PALETTE, DOSAGE_BY_BAND, TEAMS, POSITIONS, COMODIN_COLOR, TEAM_COLOR, ROLE_RING,
 } from "./calc/constants.js";
+import penKit from "./calc/penKit.js";
+import * as penOps from "./calc/penOps.js";
+import { commitStroke } from "./calc/penOps.js";
+import PenLayer from "./components/pitch/PenLayer.jsx";
 import { clamp, snapGrid, setGridStep, lighten, curveControlPoint, zigzagPathD } from "./calc/geometry.js";
 import { computeStats } from "./calc/stats.js";
 import { apiGetWithRetry, fetchFreshListOrNull } from "./core/api.js";
@@ -22,6 +26,8 @@ import { ConeArt, PoleArt, BallArt, MiniGoalArt, BigGoalArt } from "./components
 import SketchShell from "./components/shell/SketchShell.jsx";
 import LibraryPage from "./components/shell/LibraryPage.jsx";
 import { SaveDialog, TextDialog, PosDialog, SettingsDialog, PngDialog, GifDialog, RoleDialog } from "./components/shell/Dialogs.jsx";
+const migratePens = (arr) => (arr || []).map((q) => (q.type ? q : { id: q.id, type: "free", pts: q.pts, col: q.color }));
+
 export default function EIIEditor() {
   const svgRef = useRef(null);
   const dragRef = useRef(null);
@@ -120,13 +126,16 @@ export default function EIIEditor() {
   const [materialColor, setMaterialColor] = useState("#f97316");
   const [texts, setTexts] = useState([]);
   const [pens, setPens] = useState([]); // trazos a mano alzada (lápiz)
-  const [penDraft, setPenDraft] = useState(null);
+  const [penInk, setPenInk] = useState(null);
+  const [penHold, setPenHold] = useState(false);
+  const [penMenu, setPenMenu] = useState(null);
+  const [penMsg, setPenMsg] = useState("");
+  const [penSeen, setPenSeen] = useState(false);
+  const penMsgT = useRef(null);
   const [penRecog, setPenRecog] = useState(true);
   const [penOpen, setPenOpen] = useState("line");
   const [selPenId, setSelPenId] = useState(null);
   const penHist = useRef([]);
-  const penPts = useRef([]);
-  const penLast = useRef(0);
   const nextPenId = useRef(1);
   const [nextTextId, setNextTextId] = useState(1);
   const [editingTextId, setEditingTextId] = useState(null);
@@ -183,6 +192,8 @@ export default function EIIEditor() {
   // --- Estado del nuevo marco (boceto) ---
   const [gridM, setGridM] = useState(0.5); // rejilla de ajuste: 1 m o 0,5 m
   setGridStep(gridM * SCALE);
+  const gridStepRef = useRef(gridM * SCALE);
+  gridStepRef.current = gridM * SCALE;
   const [skTeam, setSkTeam] = useState("y");
   const [skPos, setSkPos] = useState("MC");
   const [skRole, setSkRole] = useState("poseedor");
@@ -261,7 +272,7 @@ export default function EIIEditor() {
     setLines(s.lines || []);
     setMarkers(s.markers || []);
     setTexts(s.texts || []);
-    setPens(s.pens || []);
+    setPens(migratePens(s.pens));
   };
   const anim = useAnimation({ getScene: () => sceneRef.current, applyScene });
   const [gifExport, setGifExport] = useState(null); // { progress } | { url, size } | { error }
@@ -481,16 +492,6 @@ export default function EIIEditor() {
           const raw = { x: clamp(p.x - d.offX, -MARGIN + 20, VB_W + MARGIN - 20), y: clamp(p.y - d.offY, -MARGIN + 8, VB_H + MARGIN - 8) };
           return { ...g, ...snapToZoneCenter(raw.x, raw.y) };
         }));
-      } else if (d.type === "drawPen") {
-        // El Apple Pencil entrega varios puntos por evento: se usan todos para un trazo suave.
-        const evs = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
-        let pts = penPts.current;
-        for (const ev of evs.length ? evs : [e]) {
-          const pp = toSvgPoint(ev.clientX, ev.clientY);
-          const q = pts[pts.length - 1];
-          if (Math.hypot(pp.x - q[0], pp.y - q[1]) >= 2) pts = [...pts, [pp.x, pp.y]];
-        }
-        if (pts !== penPts.current) { penPts.current = pts; penLast.current = Date.now(); setPenDraft({ pts }); }
       } else if (d.type === "drawLine") {
         setLineDraft({ x1: d.startX, y1: d.startY, x2: p.x, y2: p.y });
       } else if (d.type === "drawMarker") {
@@ -535,11 +536,6 @@ export default function EIIEditor() {
           return null;
         });
       }
-      if (d && d.type === "drawPen") {
-        if (penPts.current.length >= 2) commitPen(penPts.current, Date.now() - penLast.current > 450);
-        penPts.current = [];
-        setPenDraft(null);
-      }
       if (d && d.type === "drawLine") {
         setLineDraft((ld) => {
           if (ld && Math.hypot(ld.x2 - ld.x1, ld.y2 - ld.y1) >= 10) {
@@ -579,146 +575,179 @@ export default function EIIEditor() {
       window.removeEventListener("pointerup", onUp);
     };
   }, [toSvgPoint, nextZoneId, drawTool, lineStyle, lineCurve, markerShape, drawColor, nextLineId, nextMarkerId, viewMode, snapToZoneCenter]);
-  // --- Lápiz: trazo a mano alzada, con enderezado opcional de líneas casi rectas ---
+  // --- Lápiz: reconocimiento de formas y edición, portados del boceto (penKit / penOps) ---
   const penCfg = useRef({});
   penCfg.current = { recog: penRecog, open: penOpen, color: drawColor };
-  const simplifyPts = (pts, eps) => {
-    if (pts.length < 3) return pts;
-    const [x1, y1] = pts[0], [x2, y2] = pts[pts.length - 1];
-    const len = Math.hypot(x2 - x1, y2 - y1) || 1;
-    let idx = -1, dmax = 0;
-    for (let i = 1; i < pts.length - 1; i++) {
-      const dd = Math.abs((y2 - y1) * pts[i][0] - (x2 - x1) * pts[i][1] + x2 * y1 - y2 * x1) / len;
-      if (dd > dmax) { dmax = dd; idx = i; }
-    }
-    if (dmax <= eps) return [pts[0], pts[pts.length - 1]];
-    return [...simplifyPts(pts.slice(0, idx + 1), eps).slice(0, -1), ...simplifyPts(pts.slice(idx), eps)];
+  const penDrag = useRef(null);
+  const penUntil = useRef(0);
+  const penSaw = useRef(false);
+  const toSvgRef = useRef(toSvgPoint);
+  toSvgRef.current = toSvgPoint;
+  const penFlash = (m) => { setPenMsg(m); clearTimeout(penMsgT.current); penMsgT.current = setTimeout(() => setPenMsg(""), 2600); };
+  const penSave = () => { penHist.current.push(JSON.stringify(sceneRef.current.pens)); if (penHist.current.length > 60) penHist.current.shift(); };
+  const penSet = (id, fn) => setPens((ps) => ps.map((q) => (q.id === id ? fn(q) : q)));
+  const penBegin = (e) => {
+    let type = e.pointerType || "mouse";
+    if (type === "pen") { penUntil.current = Date.now() + 900; if (!penSaw.current) { penSaw.current = true; setPenSeen(true); } }
+    if (type === "touch" && Date.now() < penUntil.current) return null; // rechazo de palma
+    if (type === "touch" && !penSaw.current) type = "pen";
+    return type;
   };
-  // Reconocimiento de formas por ajuste: se prueba cada figura sobre la caja del trazo y gana la que menos se aleja.
-  const recognizeShape = (rawIn) => {
-    // se remuestrea el trazo a puntos equidistantes para no depender de la velocidad del lápiz
-    const raw = [rawIn[0]];
-    for (let i = 1; i < rawIn.length; i++) {
-      const a = rawIn[i - 1], b = rawIn[i];
-      const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3));
-      for (let k = 1; k <= n; k++) raw.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
-    }
-    const xs = raw.map((p) => p[0]), ys = raw.map((p) => p[1]);
-    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-    const bw = x1 - x0, bh = y1 - y0, diag = Math.hypot(bw, bh);
-    let L = 0;
-    for (let i = 1; i < raw.length; i++) L += Math.hypot(raw[i][0] - raw[i - 1][0], raw[i][1] - raw[i - 1][1]);
-    const gap = Math.hypot(raw[0][0] - raw[raw.length - 1][0], raw[0][1] - raw[raw.length - 1][1]);
-    if (L < 60 || bw < 18 || bh < 18 || gap > diag * 0.45 || L < diag * 1.6) return null;
-    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-    const segDist = (p, a, b) => {
-      const dx = b[0] - a[0], dy = b[1] - a[1];
-      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
-      return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
-    };
-    // error medio al contorno + cobertura (que el trazo recorra todo el contorno)
-    const polyErr = (poly) => {
-      const n = poly.length;
-      let sum = 0;
-      for (const p of raw) { let m = 1e9; for (let i = 0; i < n; i++) m = Math.min(m, segDist(p, poly[i], poly[(i + 1) % n])); sum += m; }
-      const err = sum / raw.length / diag;
-      // cobertura: cada lado debe tener puntos cerca
-      let cover = 0;
-      for (let i = 0; i < n; i++) {
-        const a = poly[i], b = poly[(i + 1) % n];
-        if (raw.some((p) => segDist(p, a, b) < diag * 0.1 && Math.hypot(p[0] - (a[0] + b[0]) / 2, p[1] - (a[1] + b[1]) / 2) < Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.45)) cover++;
-      }
-      return cover === n ? err : 1;
-    };
-    const rx = bw / 2, ry = bh / 2;
-    const ellErr = () => {
-      let sum = 0;
-      const sect = new Set();
-      for (const p of raw) {
-        const nx = (p[0] - cx) / rx, ny = (p[1] - cy) / ry;
-        sum += Math.abs(Math.hypot(nx, ny) - 1) * ((rx + ry) / 2);
-        sect.add(Math.floor(((Math.atan2(ny, nx) + Math.PI) / (2 * Math.PI)) * 12) % 12);
-      }
-      return sect.size >= 11 ? sum / raw.length / diag : 1;
-    };
-    const ell = Array.from({ length: 48 }, (_, i) => [cx + rx * Math.cos((i / 48) * Math.PI * 2), cy + ry * Math.sin((i / 48) * Math.PI * 2)]);
-    const cands = [
-      { kind: "ellipse", pts: ell, err: ellErr() * 0.8 },
-      { kind: "rect", pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], err: 0 },
-      { kind: "diamond", pts: [[cx, y0], [x1, cy], [cx, y1], [x0, cy]], err: 0 },
-    ];
-    cands[1].err = polyErr(cands[1].pts);
-    cands[2].err = polyErr(cands[2].pts);
-    [[[x0, y0], [x1, y0], [x0, y1]], [[x0, y0], [x1, y0], [x1, y1]], [[x1, y0], [x1, y1], [x0, y1]], [[x0, y0], [x0, y1], [x1, y1]]].forEach((t) => cands.push({ kind: "tri", pts: t, err: polyErr(t) }));
-    cands.sort((p, q) => p.err - q.err);
-    const best = cands[0];
-    if (best.err > 0.085) return null;
-    if (best.kind === "ellipse" && Math.abs(rx - ry) / Math.max(rx, ry) < 0.2) {
-      const r = (rx + ry) / 2;
-      best.pts = Array.from({ length: 49 }, (_, i) => [cx + r * Math.cos((i / 48) * Math.PI * 2), cy + r * Math.sin((i / 48) * Math.PI * 2)]);
-    }
-    if (best.kind === "rect") return { kind: "rect", x: x0, y: y0, w: bw, h: bh, pts: best.pts };
-    return best;
+  const penTap = (id, p) => {
+    const o = sceneRef.current.pens.find((x) => x.id === id);
+    if (!o) return;
+    setSelPenId(id);
+    if (penKit.isLine(o) && p && Math.hypot(p[0] - o.e[0], p[1] - o.e[1]) < 24) {
+      penSave(); penSet(id, (q) => ({ ...q, arrow: !q.arrow }));
+      penFlash((o.arrow ? "Punta quitada" : "Punta de flecha añadida") + " · toca el extremo para alternar");
+    } else if (penKit.isLine(o)) {
+      penSave(); penSet(id, (q) => ({ ...q, dash: !q.dash }));
+      penFlash((o.dash ? "Continua" : "Discontinua") + " · toca otra vez para alternar");
+    } else if (penKit.isZone(o)) penFlash("Forma seleccionada" + (o.eii ? " · zona con EII" : " · marca sin EII") + " · toca la etiqueta para cambiarlo");
   };
-  const commitPen = (rawPts, held) => {
+  const penCommit = (pts, hold) => {
     const cfg = penCfg.current;
-    let L = 0;
-    for (let i = 1; i < rawPts.length; i++) L += Math.hypot(rawPts[i][0] - rawPts[i - 1][0], rawPts[i][1] - rawPts[i - 1][1]);
-    const chord = Math.hypot(rawPts[rawPts.length - 1][0] - rawPts[0][0], rawPts[rawPts.length - 1][1] - rawPts[0][1]);
-    if (L < 8) return;
-    const color = cfg.color || "#facc15";
-    if (cfg.recog) {
-      const shp = recognizeShape(rawPts);
-      if (shp && shp.kind === "rect" && shp.w >= MIN_ZONE_PX && shp.h >= MIN_ZONE_PX) {
-        const sg = (v) => snapGrid(v);
-        const sx = sg(shp.x), sy = sg(shp.y);
-        const zid = zonesRef.current.reduce((m, z) => Math.max(m, z.id), 0) + 1;
-        setZones((zs) => [...zs, { id: zid, x: sx, y: sy, w: Math.max(sg(shp.x + shp.w) - sx, MIN_ZONE_PX), h: Math.max(sg(shp.y + shp.h) - sy, MIN_ZONE_PX) }]);
-        setSelectedZoneId(zid);
-        setNextZoneId((n) => Math.max(n, zid) + 1);
-        return;
-      }
-      if (shp) {
-        penHist.current.push(JSON.stringify(sceneRef.current.pens));
-        const id = nextPenId.current++;
-        setPens((ps) => [...ps, { id, pts: shp.pts, color, arrow: false, straight: false, poly: true }]);
-        return;
-      }
-    }
-    const straight = cfg.recog && chord > 20 && chord / L > 0.93;
-    const pts = straight ? [rawPts[0], rawPts[rawPts.length - 1]] : simplifyPts(rawPts, 1.2);
-    penHist.current.push(JSON.stringify(sceneRef.current.pens));
-    const id = nextPenId.current++;
-    setPens((ps) => [...ps, { id, pts, color, arrow: cfg.open === "arrow" || !!held, straight }]);
+    const sn = (v) => snapGrid(v);
+    const r = commitStroke(pts, hold, {
+      recog: cfg.recog, open: cfg.open, tool: "pen", shapes: sceneRef.current.pens, color: cfg.color || "#FACC15",
+      ctx: { sn, spt: (p) => [sn(p[0]), sn(p[1])], grid: gridStepRef.current, open: cfg.open, id: nextPenId.current },
+    });
+    if (!r) return;
+    if (r.erase != null) { penSave(); setPens((ps) => ps.filter((q) => q.id !== r.erase)); setSelPenId(null); }
+    else if (r.shape) { penSave(); nextPenId.current += 1; setPens((ps) => [...ps, r.shape]); setSelPenId(r.shape.id); setPenMenu(null); }
+    penFlash(r.msg);
   };
+  const penStartDraw = (e, type, hit) => {
+    const p = toSvgPoint(e.clientX, e.clientY);
+    const c = { mode: "draw", pts: [[p.x, p.y]], hold: false, tap: hit, id: e.pointerId, timer: null, lp: null };
+    penDrag.current = c;
+    setPenMenu(null);
+    setPenInk([[p.x, p.y]]);
+    if (hit != null) {
+      const o = sceneRef.current.pens.find((x) => x.id === hit);
+      c.lp = setTimeout(() => {
+        if (penDrag.current !== c || penKit.plen(c.pts) > 9 || !o) return;
+        clearTimeout(c.timer);
+        const b = penKit.bbOf(o), q = c.pts[c.pts.length - 1];
+        setPenInk(null); setSelPenId(o.id); penFlash("Moviendo · arrastra y suelta");
+        Object.assign(c, { mode: "shape", o, ax: b.x, ay: b.y, sx: q[0], sy: q[1], noTap: true, moved: false });
+      }, 350);
+    }
+    return type;
+  };
+  // Pulsar sobre una forma (en Seleccionar: seleccionar y mover; con el lápiz: ver pDown del boceto)
+  const onPenShapeDown = (e, id) => {
+    e.stopPropagation();
+    const o = sceneRef.current.pens.find((x) => x.id === id);
+    if (!o) return;
+    setSelectedZoneId(null); setActiveObj(null);
+    const p = toSvgPoint(e.clientX, e.clientY);
+    const b = penKit.bbOf(o);
+    const move = (noTap) => { penDrag.current = { mode: "shape", o, ax: b.x, ay: b.y, sx: p.x, sy: p.y, noTap, moved: false, id: e.pointerId }; };
+    if (!drawTool) { setSelPenId(id); setPenMenu(null); move(true); return; }
+    const type = penBegin(e);
+    if (!type) return;
+    if (selPenId === id || type === "touch") { setPenMenu(null); move(false); return; }
+    penStartDraw(e, type, id);
+  };
+  const onPenHandle = (kind, arg, e) => {
+    e.stopPropagation();
+    const o = sceneRef.current.pens.find((x) => x.id === selPenId);
+    if (!o) return;
+    const p = toSvgPoint(e.clientX, e.clientY);
+    setPenMenu(null);
+    const base = { o, id: e.pointerId, moved: false };
+    if (kind === "rot") penDrag.current = { ...base, mode: "rotate", ctr: penOps.rotCenter(o), a0: (Math.atan2(p.y - penOps.rotCenter(o)[1], p.x - penOps.rotCenter(o)[0]) * 180) / Math.PI };
+    else if (kind === "ep") penDrag.current = { ...base, mode: "endpoint", k: arg };
+    else if (kind === "corner") penDrag.current = { ...base, mode: "resize", rs: penOps.resizeStart(o, arg) };
+  };
+  const onPenLabel = (id, e) => { e.stopPropagation(); setSelPenId(id); setPenMenu((m) => (m === id ? null : id)); penFlash("Elige si esta forma cuenta EII"); };
+  const onPenPick = (id, v, e) => { e.stopPropagation(); penSave(); penSet(id, (q) => ({ ...q, eii: v })); setPenMenu(null); penFlash(v ? "Cuenta EII" : "Sin EII (marca)"); };
+  const onPenDelete = (id, e) => { e.stopPropagation(); penSave(); setPens((ps) => ps.filter((q) => q.id !== id)); setSelPenId(null); setPenMenu(null); penFlash("Forma eliminada"); };
+  useEffect(() => {
+    const onMove = (e) => {
+      const d = penDrag.current;
+      if (!d || (d.id !== undefined && e.pointerId !== undefined && e.pointerId !== d.id)) return;
+      const pt = toSvgRef.current(e.clientX, e.clientY);
+      const p = [pt.x, pt.y];
+      if (d.mode === "draw") {
+        const prev = d.pts[d.pts.length - 1];
+        const evs = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
+        for (const x of evs.length ? evs : [e]) { const q = toSvgRef.current(x.clientX, x.clientY); d.pts.push([q.x, q.y]); }
+        const q = d.pts[d.pts.length - 1];
+        if (Math.hypot(q[0] - prev[0], q[1] - prev[1]) > 3) {
+          d.hold = false; setPenHold(false); clearTimeout(d.timer);
+          d.timer = setTimeout(() => { if (penDrag.current !== d || penKit.plen(d.pts) < 40) return; d.hold = true; setPenHold(true); }, 450);
+        }
+        setPenInk(d.pts.slice());
+        return;
+      }
+      const g = gridStepRef.current, sn = (v) => snapGrid(v);
+      const mark = () => { if (!d.moved) { d.moved = true; penSave(); } };
+      const o = d.o;
+      if (d.mode === "shape") {
+        const n = penOps.moveShape(o, d, p, sn);
+        const b = penKit.bbOf(n);
+        if (b.x !== penKit.bbOf(o).x || b.y !== penKit.bbOf(o).y) { mark(); penSet(o.id, () => n); }
+      } else if (d.mode === "rotate") {
+        mark();
+        const r = penOps.rotateShape(o, d.ctr, d.a0, p);
+        penSet(o.id, () => r.o); penFlash("Girando · " + r.deg + "°");
+      } else if (d.mode === "resize") {
+        mark();
+        const r = penOps.resizeShape(o, d.rs, p, g);
+        penSet(o.id, () => r.o); penFlash(penKit.f1(r.w) + " × " + penKit.f1(r.h) + " m");
+      } else if (d.mode === "endpoint") {
+        mark();
+        const n = penOps.endpointShape(o, d.k, p, (q) => [sn(q[0]), sn(q[1])], g);
+        penSet(o.id, () => n);
+        penFlash("Ajustando · " + (Math.hypot(n.e[0] - n.s[0], n.e[1] - n.s[1]) / 10).toFixed(1).replace(".", ",") + " m");
+      }
+    };
+    const onUp = (e) => {
+      const d = penDrag.current;
+      if (!d || (d.id !== undefined && e.pointerId !== undefined && e.pointerId !== d.id)) return;
+      penDrag.current = null;
+      clearTimeout(d.timer); clearTimeout(d.lp);
+      if (d.mode === "draw") {
+        setPenInk(null); setPenHold(false);
+        const L = penKit.plen(d.pts);
+        if (L < 14 && d.tap != null) { penTap(d.tap, d.pts[0]); return; }
+        if (L < 14) { setSelPenId(null); setPenMenu(null); return; }
+        penCommit(d.pts, d.hold);
+        return;
+      }
+      if (d.mode === "shape" && !d.moved && !d.noTap) penTap(d.o.id, [d.sx, d.sy]);
+      else if (d.mode === "endpoint" && d.k === "e" && !d.moved && penKit.isLine(d.o)) penTap(d.o.id, d.o.e);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, []);
   const penUndo = () => {
     const h = penHist.current.pop();
     if (!h) return;
     setPens(JSON.parse(h));
-    setSelPenId(null);
+    setSelPenId(null); setPenMenu(null);
+    penFlash("Deshecho");
   };
   const penClear = () => {
     if (!sceneRef.current.pens.length) return;
-    penHist.current.push(JSON.stringify(sceneRef.current.pens));
+    penSave();
     setPens([]);
-    setSelPenId(null);
+    setSelPenId(null); setPenMenu(null);
+    penFlash("Pizarra limpia");
   };
   const penDelete = () => {
     if (selPenId === null) return;
-    penHist.current.push(JSON.stringify(sceneRef.current.pens));
+    penSave();
     setPens((ps) => ps.filter((q) => q.id !== selPenId));
-    setSelPenId(null);
-  };
-  const penPath = (pts, poly) => {
-    if (poly) return `M${pts.map((p) => `${p[0]} ${p[1]}`).join("L")}Z`;
-    if (pts.length === 2) return `M${pts[0][0]} ${pts[0][1]}L${pts[1][0]} ${pts[1][1]}`;
-    let d = `M${pts[0][0]} ${pts[0][1]}`;
-    for (let i = 1; i < pts.length - 1; i++) {
-      const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2;
-      d += `Q${pts[i][0]} ${pts[i][1]} ${mx} ${my}`;
-    }
-    const l = pts[pts.length - 1];
-    return d + `L${l[0]} ${l[1]}`;
+    setSelPenId(null); setPenMenu(null);
   };
   const startCreate = (e) => {
     if (openPanel) setOpenPanel(null);
@@ -729,12 +758,10 @@ export default function EIIEditor() {
       return;
     }
     if (drawTool === "pen") {
-      const p = toSvgPoint(e.clientX, e.clientY);
-      dragRef.current = { type: "drawPen" };
-      setSelPenId(null);
-      penPts.current = [[p.x, p.y]];
-      penLast.current = Date.now();
-      setPenDraft({ pts: penPts.current });
+      const type = penBegin(e);
+      if (!type) return;
+      if (type === "touch") { setSelPenId(null); setPenMenu(null); return; }
+      penStartDraw(e, type, null);
       return;
     }
     if (drawTool === "marker") {
@@ -811,6 +838,7 @@ export default function EIIEditor() {
     );
   };
   const startMovePlayer = (id) => (e) => {
+    if (drawTool === "pen" && (e.pointerType === "pen" || Date.now() < penUntil.current)) return;
     e.stopPropagation();
     setActiveObj({ kind: "player", id });
     const pl = players.find((p) => p.id === id);
@@ -818,6 +846,7 @@ export default function EIIEditor() {
     dragRef.current = { type: "movePlayer", id, offX: p.x - pl.x, offY: p.y - pl.y };
   };
   const startMoveBall = (id) => (e) => {
+    if (drawTool === "pen" && (e.pointerType === "pen" || Date.now() < penUntil.current)) return;
     e.stopPropagation();
     setActiveObj({ kind: "ball", id });
     const b = balls.find((x) => x.id === id);
@@ -825,6 +854,7 @@ export default function EIIEditor() {
     dragRef.current = { type: "moveBall", id, offX: p.x - b.x, offY: p.y - b.y };
   };
   const startMoveGoal = (id) => (e) => {
+    if (drawTool === "pen" && (e.pointerType === "pen" || Date.now() < penUntil.current)) return;
     e.stopPropagation();
     setActiveObj({ kind: "goal", id });
     const g = miniGoals.find((x) => x.id === id);
@@ -873,6 +903,7 @@ export default function EIIEditor() {
   };
   const removeBall = (id) => setBalls((bs) => bs.filter((b) => b.id !== id));
   const startMoveKeeper = (id) => (e) => {
+    if (drawTool === "pen" && (e.pointerType === "pen" || Date.now() < penUntil.current)) return;
     e.stopPropagation();
     setActiveObj({ kind: "keeper", id });
     const k = goalkeepers.find((x) => x.id === id);
@@ -930,6 +961,7 @@ export default function EIIEditor() {
   const removeMarker = (id) => setMarkers((ms) => ms.filter((m) => m.id !== id));
   const rotateMarker = (id) => setMarkers((ms) => ms.map((m) => (m.id === id ? { ...m, rotation: ((m.rotation || 0) + 45) % 360 } : m)));
   const startMoveMaterial = (id) => (e) => {
+    if (drawTool === "pen" && (e.pointerType === "pen" || Date.now() < penUntil.current)) return;
     e.stopPropagation();
     setActiveObj({ kind: "material", id });
     const m = materials.find((x) => x.id === id);
@@ -953,6 +985,7 @@ export default function EIIEditor() {
   };
   const removeMaterial = (id) => setMaterials((ms) => ms.filter((m) => m.id !== id));
   const startMoveText = (id) => (e) => {
+    if (drawTool === "pen" && (e.pointerType === "pen" || Date.now() < penUntil.current)) return;
     e.stopPropagation();
     setActiveObj({ kind: "text", id });
     const t = texts.find((x) => x.id === id);
@@ -1068,8 +1101,7 @@ export default function EIIEditor() {
     setMarkers(d.markers || []);
     setMaterials(d.materials || []);
     setTexts(d.texts || []);
-    setPens(d.pens || []);
-    nextPenId.current = Math.max(0, ...(d.pens || []).map((q) => q.id)) + 1;
+    { const mp = migratePens(d.pens); setPens(mp); nextPenId.current = Math.max(0, ...mp.map((q) => q.id)) + 1; }
     penHist.current = [];
     anim.loadFrames(d.frames);
     setSelectedZoneId(null);
@@ -1267,7 +1299,7 @@ export default function EIIEditor() {
       ]
     : [];
   if (users === null || showNewRecoveryCode || !authedUser) return <AuthGate {...auth} />;
-  const passThru = ["line", "arrow", "zigzag", "marker", "pen"].includes(drawTool);
+  const passThru = ["line", "arrow", "zigzag", "marker"].includes(drawTool) || (drawTool === "pen" && !penSeen);
   const fieldDims = zoomVB ? [zoomVB.w, zoomVB.h] : halfMode ? [halfDispW, halfDispH] : [vbW, vbH];
   const fieldAR = Number((fieldDims[0] / fieldDims[1]).toFixed(4));
   // ---------- Enlace entre el boceto (SketchShell) y las funciones de la app ----------
@@ -1433,7 +1465,7 @@ export default function EIIEditor() {
       opens: [["line", "Línea"], ["arrow", "Flecha"]].map(([k, label]) => ({ label, pick: () => setPenOpen(k), style: penOpen === k ? skOn : skOff })),
       undo: penUndo, clear: penClear,
     },
-    ps: { del: penDelete, delOn: selPenId !== null },
+    ps: { del: penDelete, delOn: false },
     sel: {
       teamName: skTm[0], pos: skPos, comodin: skComodin, gk: skPos === "PT",
       pvStyle: "background:radial-gradient(circle at 35% 28%," + skMix(skTm[1], 0.45) + "," + skTm[1] + " 55%," + skMix(skTm[1], -0.32) + ");color:" + skTm[2] + ";box-shadow:0 0 0 2.5px #fff,0 0 0 5.5px " + skRing,
@@ -1759,16 +1791,11 @@ export default function EIIEditor() {
                     <line x1={lineDraft.x1} y1={lineDraft.y1} x2={lineDraft.x2} y2={lineDraft.y2} stroke={drawColor} strokeWidth={3.5} strokeLinecap="round" opacity={0.8} strokeDasharray={dash} markerEnd={markerEnd} />
                   );
                 })()}
-                {pens.map((q) => (
-                  <g key={q.id} style={{ pointerEvents: drawTool ? "none" : undefined, cursor: "pointer" }} onPointerDown={(e) => { if (drawTool) return; e.stopPropagation(); setSelPenId(q.id); setSelectedZoneId(null); setActiveObj(null); }}>
-                    <path d={penPath(q.pts, q.poly)} fill="none" stroke="#fff" strokeOpacity={selPenId === q.id ? 0.35 : 0} strokeWidth={12} strokeLinecap="round" strokeLinejoin="round" />
-                    <path d={penPath(q.pts, q.poly)} fill="none" stroke={q.color} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" markerEnd={q.arrow ? `url(#arrowhead-${q.color.replace("#", "")})` : undefined} />
-                    <path d={penPath(q.pts, q.poly)} fill="none" stroke="transparent" strokeWidth={22} strokeLinecap="round" strokeLinejoin="round" />
-                  </g>
-                ))}
-                {penDraft && penDraft.pts.length > 1 && (
-                  <path d={penPath(penDraft.pts)} fill="none" stroke={drawColor} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />
-                )}
+                <PenLayer
+                  shapes={pens} selId={selPenId} menuId={penMenu} ink={penInk} inkHold={penHold} inkColor={drawColor}
+                  interactive={!drawTool || drawTool === "pen"} hitShapes={!drawTool || drawTool === "pen"}
+                  players={players} onShapeDown={onPenShapeDown} onHandle={onPenHandle} onLabel={onPenLabel} onPickEii={onPenPick} onDelete={onPenDelete}
+                />
                 {materials.map((m) => (
                   <g key={m.id} onPointerDown={startMoveMaterial(m.id)} style={{ cursor: passThru ? "inherit" : "grab", pointerEvents: passThru ? "none" : undefined }}>
                     {m.type === "cone" && <ConeArt x={m.x} y={m.y} color={m.color || "#f97316"} rotation={m.rotation || 0} />}
@@ -1853,6 +1880,9 @@ export default function EIIEditor() {
                 ))}
               </g>
             </svg>
+            {penMsg && (
+              <div style={{ position: "absolute", left: "50%", bottom: 14, transform: "translateX(-50%)", background: "rgba(15,23,42,.92)", color: "#fff", font: "600 12.5px Inter,sans-serif", padding: "8px 14px", borderRadius: 999, pointerEvents: "none", whiteSpace: "nowrap", maxWidth: "90%", overflow: "hidden", textOverflow: "ellipsis" }}>{penMsg}</div>
+            )}
           </div>
         </div>
       ) }} />
