@@ -7,6 +7,14 @@ const SESSION_DAYS = 30;
 
 // Usuarios con PIN, sesión iniciada, código de recuperación y administración de usuarios.
 // Devuelve el estado y las acciones; la interfaz vive en screens/AuthGate.jsx y en el modal de usuarios.
+// Número aleatorio criptográficamente seguro en [0, n)
+const randInt = (n) => {
+  const a = new Uint32Array(1);
+  const lim = Math.floor(4294967296 / n) * n;
+  do { window.crypto.getRandomValues(a); } while (a[0] >= lim);
+  return a[0] % n;
+};
+
 export default function useAuth() {
   const [users, setUsers] = useState(null);
   const [usersLoadError, setUsersLoadError] = useState(false);
@@ -16,7 +24,11 @@ export default function useAuth() {
     setAuthedUserRaw(u);
     try {
       if (u) localStorage.setItem(SESSION_KEY, JSON.stringify({ id: u.id, at: Date.now() }));
-      else localStorage.removeItem(SESSION_KEY);
+      else {
+        // Al salir se borran la sesión y los borradores locales (dispositivos compartidos)
+        localStorage.removeItem(SESSION_KEY);
+        localStorage.removeItem("pizarra.tabs.v1");
+      }
     } catch (e) { /* almacenamiento bloqueado: se pedirá el PIN como antes */ }
   };
   const [pinInput, setPinInput] = useState("");
@@ -79,14 +91,14 @@ export default function useAuth() {
   const generateRecoveryCode = () => {
     const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; 
     let code = "";
-    for (let i = 0; i < 8; i++) code += chars[Math.floor(Math.random() * chars.length)];
+    for (let i = 0; i < 8; i++) code += chars[randInt(chars.length)];
     return code.slice(0, 4) + "-" + code.slice(4);
   };
   const generateUniquePin = (currentList) => {
     let pin;
     let tries = 0;
     do {
-      pin = String(Math.floor(100000 + Math.random() * 900000)); 
+      pin = String(100000 + randInt(900000));
       tries++;
     } while (currentList.some((u) => u.pin === pin) && tries < 50);
     return pin;
