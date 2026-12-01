@@ -25,7 +25,7 @@ import { PITCH_BASE_SVG, PITCH_LINES_SVG } from "./components/pitch/sketchArt.js
 import { ConeArt, PoleArt, BallArt, MiniGoalArt, BigGoalArt } from "./components/pitch/MaterialArt.jsx";
 import SketchShell from "./components/shell/SketchShell.jsx";
 import LibraryPage from "./components/shell/LibraryPage.jsx";
-import { SaveDialog, TextDialog, PosDialog, SettingsDialog, PngDialog, GifDialog, RoleDialog } from "./components/shell/Dialogs.jsx";
+import { NewTaskDialog, SaveDialog, TextDialog, PosDialog, SettingsDialog, PngDialog, GifDialog, RoleDialog } from "./components/shell/Dialogs.jsx";
 const migratePens = (arr) => (arr || []).map((q) => (q.type ? q : { id: q.id, type: "free", pts: q.pts, col: q.color }));
 
 export default function EIIEditor() {
@@ -132,6 +132,7 @@ export default function EIIEditor() {
   const [penMsg, setPenMsg] = useState("");
   const [penSeen, setPenSeen] = useState(false);
   const penMsgT = useRef(null);
+  const [showNewTask, setShowNewTask] = useState(false);
   const [penRecog, setPenRecog] = useState(true);
   const [penOpen, setPenOpen] = useState("line");
   const [selPenId, setSelPenId] = useState(null);
@@ -1397,7 +1398,7 @@ export default function EIIEditor() {
     accent: "#0B6B45", zi,
     taskName: loadedTask?.name || "Nueva tarea", taskState: loadedTask ? "" : "· sin guardar", initials,
     acct: () => setAcctOpen((o) => !o), openLib: () => setShowLibrary(true), openSettings: () => setShowSettings(true),
-    hd: { png: () => exportPNG(exportIncludeData), save: () => setShowSaveForm((s) => !s), info: () => setOpenPanel(openPanel === "info" ? null : "info"), reset: () => { reset(); say("Pizarra reiniciada"); }, count: library.length },
+    hd: { png: () => exportPNG(exportIncludeData), save: () => setShowSaveForm((s) => !s), info: () => setOpenPanel(openPanel === "info" ? null : "info"), reset: () => setShowNewTask(true), count: library.length },
     rail: {
       sel: skTool === "sel" && !skPanel ? RON : "", tools: skPanel === "tools" || (skTool !== "sel") ? RON : "", teams: skPanel === "teams" ? RON : "", leg: skPanel === "leg" ? "background:#101828;color:#fff;border-color:#101828" : "",
       toolLabel: ({ line: "Línea", arrow: "Flecha", zig: "Zigzag", mark: "Zona", text: "Texto" })[skTool] || "Herramientas",
@@ -1526,6 +1527,9 @@ export default function EIIEditor() {
         .text-rose-300, .text-rose-400 { color: #EF4444 !important; }
         .bg-rose-700, .hover\\:bg-rose-700:hover { background-color: #EF4444 !important; }
       `}</style>
+      {showNewTask && (
+        <NewTaskDialog loadedTask={loadedTask} onClose={() => setShowNewTask(false)} onSaveFirst={() => { setShowNewTask(false); setShowSaveForm(true); }} onNew={() => { reset(); setShowNewTask(false); say("Nueva tarea"); }} />
+      )}
       {showSaveForm && (
         <SaveDialog loadedTask={loadedTask} name={saveNameDraft} setName={setSaveNameDraft} busy={libBusy} error={libError} onSave={saveCurrentTask} onOverwrite={overwriteCurrentTask} onClose={() => setShowSaveForm(false)} />
       )}
