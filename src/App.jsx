@@ -594,67 +594,71 @@ export default function EIIEditor() {
     if (dmax <= eps) return [pts[0], pts[pts.length - 1]];
     return [...simplifyPts(pts.slice(0, idx + 1), eps).slice(0, -1), ...simplifyPts(pts.slice(idx), eps)];
   };
-  // Reconocimiento de formas: cerradas (círculo, elipse, rectángulo, rombo, triángulo) y abiertas (línea).
-  const recognizeShape = (raw) => {
+  // Reconocimiento de formas por ajuste: se prueba cada figura sobre la caja del trazo y gana la que menos se aleja.
+  const recognizeShape = (rawIn) => {
+    // se remuestrea el trazo a puntos equidistantes para no depender de la velocidad del lápiz
+    const raw = [rawIn[0]];
+    for (let i = 1; i < rawIn.length; i++) {
+      const a = rawIn[i - 1], b = rawIn[i];
+      const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3));
+      for (let k = 1; k <= n; k++) raw.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+    }
     const xs = raw.map((p) => p[0]), ys = raw.map((p) => p[1]);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
     const bw = x1 - x0, bh = y1 - y0, diag = Math.hypot(bw, bh);
     let L = 0;
     for (let i = 1; i < raw.length; i++) L += Math.hypot(raw[i][0] - raw[i - 1][0], raw[i][1] - raw[i - 1][1]);
     const gap = Math.hypot(raw[0][0] - raw[raw.length - 1][0], raw[0][1] - raw[raw.length - 1][1]);
-    if (L < 60 || diag < 25 || gap > Math.max(diag * 0.35, 18)) return null;
-    // Cerrada: se cierra el contorno y se simplifica
-    const ring = [...raw, raw[0]];
-    // El anillo empieza y acaba en el mismo punto: se parte por el punto más lejano
-    let fi = 0, fd = 0;
-    raw.forEach((p, i) => { const dd = Math.hypot(p[0] - raw[0][0], p[1] - raw[0][1]); if (dd > fd) { fd = dd; fi = i; } });
-    const eps = Math.max(diag * 0.06, 4);
-    const h1 = simplifyPts(raw.slice(0, fi + 1), eps), h2 = simplifyPts([...raw.slice(fi), raw[0]], eps);
-    let v = [...h1.slice(0, -1), ...h2.slice(0, -1)];
-    void ring;
-    if (v.length >= 2 && Math.hypot(v[0][0] - v[v.length - 1][0], v[0][1] - v[v.length - 1][1]) < diag * 0.12) v = v.slice(0, -1);
+    if (L < 60 || bw < 18 || bh < 18 || gap > diag * 0.45 || L < diag * 1.6) return null;
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-    const ang = (a, b, c) => {
-      const ux = a[0] - b[0], uy = a[1] - b[1], wx = c[0] - b[0], wy = c[1] - b[1];
-      const cs = (ux * wx + uy * wy) / ((Math.hypot(ux, uy) * Math.hypot(wx, wy)) || 1);
-      return (Math.acos(Math.max(-1, Math.min(1, cs))) * 180) / Math.PI;
+    const segDist = (p, a, b) => {
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
     };
-    if (v.length >= 5) {
-      // círculo / elipse
-      const rx = bw / 2, ry = bh / 2;
-      const dev = raw.map((p) => Math.abs(Math.hypot((p[0] - cx) / rx, (p[1] - cy) / ry) - 1));
-      if (dev.reduce((a, b) => a + b, 0) / dev.length < 0.16) {
-        const r = Math.abs(rx - ry) / Math.max(rx, ry) < 0.2 ? (rx + ry) / 2 : null;
-        const a = r || rx, b = r || ry;
-        return { kind: "ellipse", pts: Array.from({ length: 49 }, (_, i) => [cx + a * Math.cos((i / 48) * Math.PI * 2), cy + b * Math.sin((i / 48) * Math.PI * 2)]) };
+    // error medio al contorno + cobertura (que el trazo recorra todo el contorno)
+    const polyErr = (poly) => {
+      const n = poly.length;
+      let sum = 0;
+      for (const p of raw) { let m = 1e9; for (let i = 0; i < n; i++) m = Math.min(m, segDist(p, poly[i], poly[(i + 1) % n])); sum += m; }
+      const err = sum / raw.length / diag;
+      // cobertura: cada lado debe tener puntos cerca
+      let cover = 0;
+      for (let i = 0; i < n; i++) {
+        const a = poly[i], b = poly[(i + 1) % n];
+        if (raw.some((p) => segDist(p, a, b) < diag * 0.1 && Math.hypot(p[0] - (a[0] + b[0]) / 2, p[1] - (a[1] + b[1]) / 2) < Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.45)) cover++;
       }
-      return null;
-    }
-    if (v.length === 4) {
-      // ¿rombo? los vértices caen cerca de los puntos medios de la caja
-      const mids = [[cx, y0], [x1, cy], [cx, y1], [x0, cy]];
-      const tol = diag * 0.18;
-      const near = v.every((p) => mids.some((m) => Math.hypot(p[0] - m[0], p[1] - m[1]) < tol));
-      if (near) return { kind: "diamond", pts: mids };
-      const horiz = v.every((p, i) => { const q = v[(i + 1) % 4]; const a = Math.abs(Math.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI) % 90; return a < 18 || a > 72; });
-      const right = v.every((p, i) => Math.abs(ang(v[(i + 3) % 4], p, v[(i + 1) % 4]) - 90) < 22);
-      if (horiz && right) return { kind: "rect", x: x0, y: y0, w: bw, h: bh, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] };
-      if (right) return { kind: "quad", pts: v };
-      return { kind: "quad", pts: v };
-    }
-    if (v.length === 3) {
-      const angs = [ang(v[2], v[0], v[1]), ang(v[0], v[1], v[2]), ang(v[1], v[2], v[0])];
-      const ri = angs.findIndex((g) => Math.abs(g - 90) < 22);
-      if (ri >= 0) {
-        // triángulo rectángulo con catetos horizontal y vertical
-        const C = v[ri], A = v[(ri + 1) % 3], B = v[(ri + 2) % 3];
-        const hA = Math.abs(A[0] - C[0]) > Math.abs(A[1] - C[1]);
-        const h = hA ? A : B, vt = hA ? B : A;
-        return { kind: "tri", pts: [C, [h[0], C[1]], [C[0], vt[1]]] };
+      return cover === n ? err : 1;
+    };
+    const rx = bw / 2, ry = bh / 2;
+    const ellErr = () => {
+      let sum = 0;
+      const sect = new Set();
+      for (const p of raw) {
+        const nx = (p[0] - cx) / rx, ny = (p[1] - cy) / ry;
+        sum += Math.abs(Math.hypot(nx, ny) - 1) * ((rx + ry) / 2);
+        sect.add(Math.floor(((Math.atan2(ny, nx) + Math.PI) / (2 * Math.PI)) * 12) % 12);
       }
-      return { kind: "tri", pts: v };
+      return sect.size >= 11 ? sum / raw.length / diag : 1;
+    };
+    const ell = Array.from({ length: 48 }, (_, i) => [cx + rx * Math.cos((i / 48) * Math.PI * 2), cy + ry * Math.sin((i / 48) * Math.PI * 2)]);
+    const cands = [
+      { kind: "ellipse", pts: ell, err: ellErr() * 0.8 },
+      { kind: "rect", pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], err: 0 },
+      { kind: "diamond", pts: [[cx, y0], [x1, cy], [cx, y1], [x0, cy]], err: 0 },
+    ];
+    cands[1].err = polyErr(cands[1].pts);
+    cands[2].err = polyErr(cands[2].pts);
+    [[[x0, y0], [x1, y0], [x0, y1]], [[x0, y0], [x1, y0], [x1, y1]], [[x1, y0], [x1, y1], [x0, y1]], [[x0, y0], [x0, y1], [x1, y1]]].forEach((t) => cands.push({ kind: "tri", pts: t, err: polyErr(t) }));
+    cands.sort((p, q) => p.err - q.err);
+    const best = cands[0];
+    if (best.err > 0.085) return null;
+    if (best.kind === "ellipse" && Math.abs(rx - ry) / Math.max(rx, ry) < 0.2) {
+      const r = (rx + ry) / 2;
+      best.pts = Array.from({ length: 49 }, (_, i) => [cx + r * Math.cos((i / 48) * Math.PI * 2), cy + r * Math.sin((i / 48) * Math.PI * 2)]);
     }
-    return null;
+    if (best.kind === "rect") return { kind: "rect", x: x0, y: y0, w: bw, h: bh, pts: best.pts };
+    return best;
   };
   const commitPen = (rawPts, held) => {
     const cfg = penCfg.current;
