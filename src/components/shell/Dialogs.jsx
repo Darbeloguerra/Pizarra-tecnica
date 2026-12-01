@@ -49,6 +49,22 @@ export function SaveDialog({ loadedTask, name, setName, busy, error, onSave, onO
   );
 }
 
+export function NewTaskDialog({ loadedTask, onSaveFirst, onNew, onClose }) {
+  return (
+    <Modal title="Nueva tarea" onClose={onClose} width={420}>
+      <span style={{ fontSize: 14, color: "#566070", lineHeight: 1.5 }}>
+        Se vacía la pizarra para empezar una tarea nueva.
+        {loadedTask ? ` «${loadedTask.name}» sigue guardada tal cual está en la biblioteca; solo se pierden los cambios que no hayas guardado.` : " Lo que no hayas guardado se perderá."}
+      </span>
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+        <button type="button" onClick={onClose} style={btn}>Cancelar</button>
+        <button type="button" onClick={onSaveFirst} style={btn}>Guardar primero</button>
+        <button type="button" onClick={onNew} style={btnMain}>Nueva tarea</button>
+      </div>
+    </Modal>
+  );
+}
+
 export function TextDialog({ value, setValue, onOk, onClose }) {
   return (
     <Modal title="Texto" onClose={onClose} width={380}>
