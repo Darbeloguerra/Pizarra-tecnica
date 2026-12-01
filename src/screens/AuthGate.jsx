@@ -3,7 +3,7 @@
 const ACCENT = "#0B6B45";
 const SG = "'Space Grotesk',sans-serif";
 const MONO = "'JetBrains Mono',monospace";
-const card = { width: "100%", maxWidth: 380, background: "#fff", border: "1px solid #E2E4DE", borderRadius: 20, padding: 32, boxSizing: "border-box", display: "flex", flexDirection: "column", gap: 20 };
+const card = { width: "100%", maxWidth: 380, background: "#fff", border: "1px solid #E2E4DE", borderRadius: 20, padding: 32, boxShadow: "0 24px 60px rgba(6,40,26,.35)", boxSizing: "border-box", display: "flex", flexDirection: "column", gap: 20 };
 const h2 = { margin: 0, fontFamily: SG, fontSize: 26, fontWeight: 700 };
 const sub = { fontSize: 14, color: "#566070", lineHeight: 1.45 };
 const label = { display: "flex", flexDirection: "column", gap: 6, fontSize: 13, fontWeight: 600 };
@@ -28,23 +28,16 @@ function PinField({ value, onChange, onEnter, show, setShow, placeholder, autoFo
 
 function Frame({ children }) {
   return (
-    <div style={{ minHeight: "100vh", display: "flex", flexWrap: "wrap", fontFamily: "Inter,system-ui,sans-serif", color: "#0F172A", background: "#F3F4F1" }}>
+    <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 28, padding: 24, boxSizing: "border-box", fontFamily: "Inter,system-ui,sans-serif", color: "#0F172A", background: ACCENT, position: "relative", overflow: "hidden" }}>
       <style>{`.pz-in:focus-within{outline:2px solid ${ACCENT};outline-offset:1px} .pz-in input:focus{outline:none}`}</style>
-      <section style={{ flex: "1 1 440px", minWidth: 0, background: ACCENT, color: "#fff", padding: 48, boxSizing: "border-box", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 32, position: "relative", overflow: "hidden" }}>
-        <svg viewBox="0 0 600 700" aria-hidden="true" style={{ position: "absolute", right: -120, bottom: -40, width: 760, height: "auto", opacity: 0.18 }}>
-          <g fill="none" stroke="#fff" strokeWidth="4"><rect x="40" y="40" width="520" height="620" /><path d="M40 350h520" /><circle cx="300" cy="350" r="90" /><rect x="150" y="40" width="300" height="130" /><rect x="215" y="40" width="170" height="50" /><rect x="150" y="530" width="300" height="130" /><rect x="215" y="610" width="170" height="50" /></g>
-        </svg>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, position: "relative" }}>
-          <svg width="40" height="40" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#fff" /><rect x="7" y="9" width="22" height="18" rx="2" fill="none" stroke={ACCENT} strokeWidth="1.8" /><path d="M18 9v18" stroke={ACCENT} strokeWidth="1.8" /><circle cx="18" cy="18" r="3.5" fill="none" stroke={ACCENT} strokeWidth="1.8" /></svg>
-          <span style={{ fontFamily: SG, fontWeight: 700, fontSize: 20 }}>Pizarra Técnica</span>
-        </div>
-        <div style={{ position: "relative", maxWidth: 460, display: "flex", flexDirection: "column", gap: 16 }}>
-          <h1 style={{ margin: 0, fontFamily: SG, fontSize: 48, lineHeight: 1.05, fontWeight: 700, letterSpacing: "-0.03em" }}>Dibuja la tarea. Mide su carga.</h1>
-          <p style={{ margin: 0, fontSize: 17, lineHeight: 1.5, opacity: 0.92 }}>Calcula el espacio por jugador (EII) y la dosificación mientras colocas las zonas en el campo.</p>
-        </div>
-        <span style={{ position: "relative", fontSize: 13, opacity: 0.85 }}>Sub-19 · Tabla 4.2, Castellano &amp; Casamichana (2016)</span>
-      </section>
-      <section style={{ flex: "1 1 440px", minWidth: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: 32, boxSizing: "border-box" }}>{children}</section>
+      <svg viewBox="0 0 1050 680" aria-hidden="true" preserveAspectRatio="xMidYMid slice" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0.13 }}>
+        <g fill="none" stroke="#fff" strokeWidth="5"><rect x="40" y="40" width="970" height="600" /><path d="M525 40v600" /><circle cx="525" cy="340" r="95" /><rect x="40" y="170" width="165" height="340" /><rect x="40" y="260" width="60" height="160" /><rect x="845" y="170" width="165" height="340" /><rect x="950" y="260" width="60" height="160" /></g>
+      </svg>
+      <div style={{ display: "flex", alignItems: "center", gap: 14, position: "relative" }}>
+        <svg width="48" height="48" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#fff" /><rect x="7" y="9" width="22" height="18" rx="2" fill="none" stroke={ACCENT} strokeWidth="1.8" /><path d="M18 9v18" stroke={ACCENT} strokeWidth="1.8" /><circle cx="18" cy="18" r="3.5" fill="none" stroke={ACCENT} strokeWidth="1.8" /></svg>
+        <span style={{ fontFamily: SG, fontWeight: 700, fontSize: 28, color: "#fff", letterSpacing: "-0.01em" }}>Pizarra Técnica</span>
+      </div>
+      <div style={{ position: "relative", width: "100%", display: "flex", justifyContent: "center" }}>{children}</div>
     </div>
   );
 }
