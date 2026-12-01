@@ -1767,11 +1767,20 @@ export default function EIIEditor() {
                   const labelText = `${String(+(z.w / SCALE).toFixed(1)).replace(".", ",")}×${String(+(z.h / SCALE).toFixed(1)).replace(".", ",")} m · EII ${zStats.eii !== null ? Math.round(zStats.eii) : "–"} · ${({ resistencia: "Resistencia", fuerza: "Fuerza", velocidad: "Velocidad", recuperatorio: "Recuperación" })[zStats.quadrant] || "Sin jugadores"}`;
                   const pillH = 26;
                   const pillW = labelText.length * 6.3 + 30;
-                  // La etiqueta va fuera de la zona para no tapar el diseño: arriba si cabe; si no, debajo; solo en último caso dentro.
-                  const above = z.y - 23 - 14 >= 4;
-                  const below = z.y + z.h + 23 + 14 <= 676;
-                  const pillCy = above ? z.y - 23 : below ? z.y + z.h + 23 : z.y + 23;
-                  const pillX = z.x + 22;
+                  // La etiqueta va fuera de la zona para no tapar el diseño: arriba (según lo que se ve en pantalla) si cabe; si no, debajo; solo en último caso dentro.
+                  // En ½ campo la vista está girada, así que se calcula en ejes de pantalla y se devuelve a ejes del campo.
+                  const toScr = (x, y) => (!halfMode ? [x, y] : halfSide === "l" ? [VB_H - y, x] : [y, VB_W - x]);
+                  const toFld = (sx, sy) => (!halfMode ? [sx, sy] : halfSide === "l" ? [sy, VB_H - sx] : [VB_W - sy, sx]);
+                  const sc = [toScr(z.x, z.y), toScr(z.x + z.w, z.y + z.h)];
+                  const sLeft = Math.min(sc[0][0], sc[1][0]);
+                  const sTop = Math.min(sc[0][1], sc[1][1]);
+                  const sBottom = Math.max(sc[0][1], sc[1][1]);
+                  const sMaxY = halfMode ? VB_W / 2 - 4 : VB_H - 4;
+                  const sAbove = sTop - 23 - 14 >= 4;
+                  const sBelow = sBottom + 23 + 14 <= sMaxY;
+                  const sCy = sAbove ? sTop - 23 : sBelow ? sBottom + 23 : sTop + 23;
+                  const [pillCx, pillCy] = toFld(sLeft + 22 + pillW / 2, sCy);
+                  const pillX = pillCx - pillW / 2;
                   const pillY = pillCy - pillH / 2;
                   return (
                     <g key={z.id}>
@@ -1793,7 +1802,7 @@ export default function EIIEditor() {
                         );
                       })}
                       {/* Etiqueta tipo pastilla (como en el boceto), siempre horizontal aunque la vista esté girada. */}
-                      <g transform={halfMode ? `rotate(${halfRot} ${pillX + pillW / 2} ${pillCy})` : undefined} pointerEvents="none">
+                      <g transform={halfMode ? `rotate(${halfRot} ${pillCx} ${pillCy})` : undefined} pointerEvents="none">
                         <rect x={pillX} y={pillY} width={pillW} height={pillH} rx={13} fill="#0F172A" />
                         <text x={pillX + pillW / 2} y={pillCy + 4} textAnchor="middle" fill="#fff" fontSize="11.5" fontWeight="600" fontFamily="Inter, sans-serif">{labelText}</text>
                       </g>
