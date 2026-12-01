@@ -2,7 +2,7 @@
 import K from "../../calc/penKit.js";
 
 const MARK = "#FACC15";
-const arrowId = (c) => `url(#arrowhead-${(c || MARK).replace("#", "")})`;
+const arrowId = (c) => `url(#arrowhead-${(c || MARK).toLowerCase().replace("#", "")})`;
 
 export default function PenLayer({ shapes, selId, menuId, ink, inkHold, inkColor, interactive, hitShapes, players, zoneCol, onShapeDown, onHandle, onLabel, onPickEii, onDelete }) {
   const statsOf = (s) => {
@@ -70,7 +70,7 @@ export default function PenLayer({ shapes, selId, menuId, ink, inkHold, inkColor
             ra = `M${v[0] + m1[0]} ${v[1] + m1[1]}L${v[0] + m1[0] + m2[0]} ${v[1] + m1[1] + m2[1]}L${v[0] + m2[0]} ${v[1] + m2[1]}`;
           }
         }
-        const fill = z ? zc[0] : "#FACC15", stroke = z ? zc[1] : "#FACC15";
+        const fill = z ? zc[0] : col, stroke = z ? zc[1] : col;
         const tf = s.rot ? `rotate(${s.rot} ${l.cx} ${l.cy})` : undefined;
         return (
           <g key={s.id} style={{ pointerEvents: pe, cursor: "pointer" }} onPointerDown={down}>
