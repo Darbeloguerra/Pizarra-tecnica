@@ -8,7 +8,7 @@ import {
 import penKit from "./calc/penKit.js";
 import * as penOps from "./calc/penOps.js";
 import { commitStroke } from "./calc/penOps.js";
-import PenLayer from "./components/pitch/penLayer.jsx";
+import PenLayer from "./components/pitch/PenLayer.jsx";
 import { clamp, snapGrid, setGridStep, lighten, curveControlPoint, zigzagPathD } from "./calc/geometry.js";
 import { computeStats } from "./calc/stats.js";
 import { apiGetWithRetry, fetchFreshListOrNull } from "./core/api.js";
