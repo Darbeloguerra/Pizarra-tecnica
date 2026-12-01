@@ -65,6 +65,18 @@ export function NewTaskDialog({ loadedTask, onSaveFirst, onNew, onClose }) {
   );
 }
 
+export function CloseTabDialog({ name, onCancel, onClose }) {
+  return (
+    <Modal title="Cerrar pestaña" onClose={onCancel} width={420}>
+      <span style={{ fontSize: 14, color: "#566070", lineHeight: 1.5 }}>«{name}» tiene cambios sin guardar. Si la cierras ahora se perderán. Para conservarlos, cancela, guarda la tarea y ciérrala después.</span>
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+        <button type="button" onClick={onCancel} style={btn}>Cancelar</button>
+        <button type="button" onClick={onClose} style={{ ...btn, background: "#9F1239", borderColor: "#9F1239", color: "#fff", fontWeight: 600 }}>Cerrar sin guardar</button>
+      </div>
+    </Modal>
+  );
+}
+
 export function TextDialog({ value, setValue, onOk, onClose }) {
   return (
     <Modal title="Texto" onClose={onClose} width={380}>
