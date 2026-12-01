@@ -1435,7 +1435,7 @@ export default function EIIEditor() {
   const SK_TEAM = { y: "yellow", b: "blue", r: "red", g: "green", o: "orange", n: "black", s: "sky", c: "comodin" };
   const SK_T = { y: ["Amarillo", "#EAB308", "#111827"], b: ["Azul", "#2563EB", "#FFFFFF"], r: ["Rojo", "#DC2626", "#FFFFFF"], g: ["Verde", "#16A34A", "#111827"], o: ["Naranja", "#EA580C", "#111827"], n: ["Negro", "#1F2937", "#FFFFFF"], s: ["Celeste", "#0EA5E9", "#0B1220"], c: ["Comodín", "#E2E8F0", "#111827"] };
   const skMix = (h, k) => { const n = parseInt(h.slice(1), 16); const t = k > 0 ? 255 : 0; const a = Math.abs(k); const ch = [n >> 16, (n >> 8) & 255, n & 255].map((c) => Math.round(c + (t - c) * a)); return "rgb(" + ch.join(",") + ")"; };
-  const SK_POS = [["PT", "Portero"], ["LD", "Lateral derecho"], ["LI", "Lateral izquierdo"], ["CT", "Central"], ["MC", "Mediocentro"], ["INT", "Interior"], ["EXT", "Extremo"], ["DL", "Delantero"]];
+  const SK_POS = [["PT", "Portero"], ["LD", "Lateral derecho"], ["LI", "Lateral izquierdo"], ["CT", "Central"], ["MC", "Mediocentro"], ["INT", "Interior"], ["EXT", "Extremo"], ["DL", "Delantero"], ["", "Sin posición"]];
   const skOn = "background:#fff;color:#0F172A;box-shadow:0 1px 2px rgba(15,23,42,.12);";
   const skOff = "background:transparent;color:#566070;box-shadow:none;";
   const sOn = "background:#101828;color:#fff;border-color:#101828;";
@@ -1767,9 +1767,10 @@ export default function EIIEditor() {
                   const labelText = `${String(+(z.w / SCALE).toFixed(1)).replace(".", ",")}×${String(+(z.h / SCALE).toFixed(1)).replace(".", ",")} m · EII ${zStats.eii !== null ? Math.round(zStats.eii) : "–"} · ${({ resistencia: "Resistencia", fuerza: "Fuerza", velocidad: "Velocidad", recuperatorio: "Recuperación" })[zStats.quadrant] || "Sin jugadores"}`;
                   const pillH = 26;
                   const pillW = labelText.length * 6.3 + 30;
+                  // La etiqueta va fuera de la zona para no tapar el diseño: arriba si cabe; si no, debajo; solo en último caso dentro.
                   const above = z.y - 23 - 14 >= 4;
-                  const pillCx = z.x + 22 + pillW / 2;
-                  const pillCy = above ? z.y - 23 : z.y + 23;
+                  const below = z.y + z.h + 23 + 14 <= 676;
+                  const pillCy = above ? z.y - 23 : below ? z.y + z.h + 23 : z.y + 23;
                   const pillX = z.x + 22;
                   const pillY = pillCy - pillH / 2;
                   return (
