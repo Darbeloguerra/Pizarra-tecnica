@@ -5,7 +5,7 @@ export const MAX_FRAMES = 8;
 export const SEGMENT_MS = 1400; // duración de cada tramo entre dos fotogramas a velocidad x1
 
 const MOVING_LISTS = ["players", "goalkeepers", "balls", "miniGoals", "materials", "zones"];
-const STATIC_LISTS = ["lines", "markers", "texts"];
+const STATIC_LISTS = ["lines", "markers", "texts", "pens"];
 const LERP_KEYS = ["x", "y", "w", "h", "rot", "angle"];
 
 export const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
