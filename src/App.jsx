@@ -1330,6 +1330,7 @@ export default function EIIEditor() {
   const curColor = (activeMarker?.color || drawColor || "").toUpperCase();
   const pickColor = (c) => {
     setDrawColor(c.toLowerCase());
+    if (selPenId !== null && sceneRef.current.pens.some((q) => q.id === selPenId)) { penSave(); penSet(selPenId, (q) => ({ ...q, col: c.toLowerCase() })); }
     if (activeMarker) setMarkers((ms) => ms.map((m) => (m.id === activeMarker.id ? { ...m, color: c.toLowerCase() } : m)));
   };
   const swatches = skColors.map(([name, c]) => ({ name, c, style: "background:" + c + ";" + (curColor === c ? "outline:2px solid #101828;outline-offset:1px" : "outline:1px solid #D0D5DD"), pick: () => pickColor(c) }));
