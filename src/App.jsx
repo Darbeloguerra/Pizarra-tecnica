@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { apiGet, apiPost } from "./lib/backend";
 import { Square, Copy, Circle, Disc, RectangleHorizontal, RotateCcw, Info, Settings2, Columns2, Rows2, MousePointer2, Minus, ArrowRight, Shapes, Download, Zap } from "lucide-react";
 import {
@@ -25,7 +25,7 @@ import { PITCH_BASE_SVG, PITCH_LINES_SVG } from "./components/pitch/sketchArt.js
 import { ConeArt, PoleArt, BallArt, MiniGoalArt, BigGoalArt } from "./components/pitch/MaterialArt.jsx";
 import SketchShell from "./components/shell/SketchShell.jsx";
 import LibraryPage from "./components/shell/LibraryPage.jsx";
-import { NewTaskDialog, SaveDialog, TextDialog, PosDialog, SettingsDialog, PngDialog, GifDialog, RoleDialog } from "./components/shell/Dialogs.jsx";
+import { CloseTabDialog, NewTaskDialog, SaveDialog, TextDialog, PosDialog, SettingsDialog, PngDialog, GifDialog, RoleDialog } from "./components/shell/Dialogs.jsx";
 const migratePens = (arr) => (arr || []).map((q) => (q.type ? q : { id: q.id, type: "free", pts: q.pts, col: q.color }));
 
 export default function EIIEditor() {
@@ -1041,6 +1041,7 @@ export default function EIIEditor() {
       const newLib = [task, ...fresh];
       const ok = await persistLibrary(newLib);
       if (ok) {
+        markSaved();
         setLibrary(newLib);
         setLoadedTaskId(task.id);
         setShowSaveForm(false);
@@ -1085,6 +1086,7 @@ export default function EIIEditor() {
       );
       const ok = await persistLibrary(newLib);
       if (ok) {
+        markSaved();
         setLibrary(newLib);
         setShowSaveForm(false);
       }
@@ -1092,25 +1094,151 @@ export default function EIIEditor() {
       setLibBusy(false);
     }
   };
-  const loadTask = (task) => {
-    const d = task.data || {};
-    setZones(d.zones || []);
-    setPlayers(d.players || []);
-    setBalls(d.balls || []);
-    setGoalkeepers(d.goalkeepers || []);
-    setMiniGoals(d.miniGoals || []);
-    setLines(d.lines || []);
-    setMarkers(d.markers || []);
-    setMaterials(d.materials || []);
-    setTexts(d.texts || []);
-    { const mp = migratePens(d.pens); setPens(mp); nextPenId.current = Math.max(0, ...mp.map((q) => q.id)) + 1; }
+  // --- Varias tareas abiertas (pestañas). La activa vive en el editor; las demás, en una foto de su escena. ---
+  const MAX_TABS = 6;
+  const TABS_KEY = "pizarra.tabs.v1";
+  const EMPTY_SIG = JSON.stringify(Array(11).fill([]));
+  const nextOf = (arr) => (arr || []).reduce((m, x) => Math.max(m, (x && x.id) || 0), 0) + 1;
+  const loadScene = (d, taskId) => {
+    d = d || {};
+    setZones(d.zones || []); setNextZoneId(nextOf(d.zones));
+    setPlayers(d.players || []); setNextId(nextOf(d.players));
+    setBalls(d.balls || []); setNextBallId(nextOf(d.balls));
+    setGoalkeepers(d.goalkeepers || []); setNextKeeperId(nextOf(d.goalkeepers));
+    setMiniGoals(d.miniGoals || []); setNextGoalId(nextOf(d.miniGoals));
+    setLines(d.lines || []); setNextLineId(nextOf(d.lines));
+    setMarkers(d.markers || []); setNextMarkerId(nextOf(d.markers));
+    setMaterials(d.materials || []); setNextMaterialId(nextOf(d.materials));
+    setTexts(d.texts || []); setNextTextId(nextOf(d.texts));
+    const mp = migratePens(d.pens);
+    setPens(mp);
+    nextPenId.current = nextOf(mp);
     penHist.current = [];
     anim.loadFrames(d.frames);
-    setSelectedZoneId(null);
-    setActiveObj(null);
-    setLoadedTaskId(task.id);
+    setLineDraft(null); setMarkerDraft(null); setEditingTextId(null); setPngUrl(null);
+    setSelectedZoneId(null); setActiveObj(null); setSelPenId(null); setPenMenu(null);
+    setDrawTool(null); setZoomedZoneId(null);
+    setLoadedTaskId(taskId || null);
+  };
+  const [tabs, setTabs] = useState([{ id: 1, snap: null, dirty: false, savedSig: EMPTY_SIG, loadedTaskId: null }]);
+  const [activeTab, setActiveTab] = useState(1);
+  const [closeAsk, setCloseAsk] = useState(null);
+  const tabSeq = useRef(2);
+  const activeTabRef = useRef(1);
+  activeTabRef.current = activeTab;
+  const pendingSync = useRef(null); // { id, force }: tras cargar, la escena resultante es la referencia "guardada"
+  const sceneSig = useMemo(
+    () => JSON.stringify([zones, players, goalkeepers, balls, miniGoals, materials, lines, markers, texts, pens, anim.frames]),
+    [zones, players, goalkeepers, balls, miniGoals, materials, lines, markers, texts, pens, anim.frames]
+  );
+  const sigRef = useRef(sceneSig);
+  sigRef.current = sceneSig;
+  useEffect(() => {
+    const p = pendingSync.current;
+    if (!p) return;
+    pendingSync.current = null;
+    if (p.force) setTabs((ts) => ts.map((t) => (t.id === p.id ? { ...t, savedSig: sigRef.current, dirty: false } : t)));
+  });
+  const snapNow = () => ({ scene: sceneRef.current, frames: anim.exportFrames() });
+  const dirtyOf = (t) => (t.id === activeTab ? sceneSig !== t.savedSig : t.dirty);
+  const stashed = () => {
+    const snap = snapNow();
+    return tabs.map((t) => (t.id === activeTab ? { ...t, snap, dirty: sceneSig !== t.savedSig, loadedTaskId } : t));
+  };
+  const restoreTab = (t, force) => {
+    if (t.snap) loadScene({ ...t.snap.scene, frames: t.snap.frames }, t.loadedTaskId);
+    else loadScene({}, t.loadedTaskId);
+    pendingSync.current = { id: t.id, force: force || !t.dirty };
+  };
+  const switchTab = (id) => {
+    if (id === activeTab) return;
+    const next = stashed();
+    const tgt = next.find((t) => t.id === id);
+    if (!tgt) return;
+    setTabs(next);
+    setActiveTab(id);
+    restoreTab(tgt, false);
+  };
+  const newTab = () => {
+    if (tabs.length >= MAX_TABS) { say("Ya hay " + MAX_TABS + " tareas abiertas: cierra alguna para abrir otra"); return false; }
+    const next = stashed();
+    const id = tabSeq.current++;
+    setTabs([...next, { id, snap: null, dirty: false, savedSig: EMPTY_SIG, loadedTaskId: null }]);
+    setActiveTab(id);
+    loadScene({}, null);
+    pendingSync.current = { id, force: true };
+    return true;
+  };
+  const openTask = (task) => {
+    const hit = tabs.find((t) => (t.id === activeTab ? loadedTaskId : t.loadedTaskId) === task.id);
+    if (hit) { switchTab(hit.id); setShowLibrary(false); return; }
+    const cur = tabs.find((t) => t.id === activeTab);
+    const reuse = cur && !loadedTaskId && sceneSig === cur.savedSig && sceneSig === EMPTY_SIG;
+    if (reuse) {
+      setTabs(tabs.map((t) => (t.id === activeTab ? { ...t, loadedTaskId: task.id } : t)));
+      loadScene(task.data, task.id);
+      pendingSync.current = { id: activeTab, force: true };
+    } else {
+      if (tabs.length >= MAX_TABS) { setLibError("Ya hay " + MAX_TABS + " tareas abiertas: cierra alguna pestaña para abrir otra."); return; }
+      const next = stashed();
+      const id = tabSeq.current++;
+      setTabs([...next, { id, snap: null, dirty: false, savedSig: EMPTY_SIG, loadedTaskId: task.id }]);
+      setActiveTab(id);
+      loadScene(task.data, task.id);
+      pendingSync.current = { id, force: true };
+    }
     setShowLibrary(false);
   };
+  const doCloseTab = (id) => {
+    setCloseAsk(null);
+    if (tabs.length === 1) {
+      loadScene({}, null);
+      setTabs([{ id, snap: null, dirty: false, savedSig: EMPTY_SIG, loadedTaskId: null }]);
+      pendingSync.current = { id, force: true };
+      return;
+    }
+    const idx = tabs.findIndex((t) => t.id === id);
+    const rest = tabs.filter((t) => t.id !== id);
+    if (id !== activeTab) { setTabs(rest); return; }
+    const n = rest[Math.min(idx, rest.length - 1)];
+    setTabs(rest);
+    setActiveTab(n.id);
+    restoreTab(n, false);
+  };
+  const closeTab = (id) => {
+    const t = tabs.find((x) => x.id === id);
+    if (t && dirtyOf(t)) setCloseAsk(id); else doCloseTab(id);
+  };
+  const markSaved = () => { pendingSync.current = { id: activeTabRef.current, force: true }; };
+  const tabLabel = (t) => {
+    const tid = t.id === activeTab ? loadedTaskId : t.loadedTaskId;
+    const task = tid ? library.find((x) => x.id === tid) : null;
+    return task ? task.name : "Nueva tarea";
+  };
+  // Borradores: las pestañas se guardan en este navegador para recuperarlas si se recarga la página.
+  useEffect(() => {
+    const h = setTimeout(() => {
+      try {
+        const out = tabs.map((t) => (t.id === activeTab ? { ...t, snap: snapNow(), dirty: sceneSig !== t.savedSig, loadedTaskId } : t));
+        if (out.length === 1 && !out[0].dirty && !out[0].loadedTaskId) { localStorage.removeItem(TABS_KEY); return; }
+        localStorage.setItem(TABS_KEY, JSON.stringify({ active: activeTab, seq: tabSeq.current, tabs: out }));
+      } catch { /* sin espacio o bloqueado: no pasa nada */ }
+    }, 800);
+    return () => clearTimeout(h);
+  }, [tabs, activeTab, sceneSig, loadedTaskId]);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(TABS_KEY);
+      if (!raw) return;
+      const st = JSON.parse(raw);
+      if (!st || !Array.isArray(st.tabs) || !st.tabs.length) return;
+      const act = st.tabs.find((t) => t.id === st.active) || st.tabs[0];
+      tabSeq.current = Math.max(st.seq || 2, ...st.tabs.map((t) => t.id + 1));
+      setTabs(st.tabs);
+      setActiveTab(act.id);
+      restoreTab(act, false);
+    } catch { /* borrador ilegible: se ignora */ }
+  }, []);
   const deleteTask = async (id) => {
     setLibError(null);
     const fresh = await fetchFreshListOrNull("getTasks");
@@ -1123,6 +1251,7 @@ export default function EIIEditor() {
     if (ok) {
       setLibrary(newLib);
       if (loadedTaskId === id) setLoadedTaskId(null);
+      setTabs((ts) => ts.map((t) => (t.loadedTaskId === id ? { ...t, loadedTaskId: null } : t)));
     }
   };
   const renameTask = async (id, newName) => {
@@ -1236,6 +1365,7 @@ export default function EIIEditor() {
     setPngUrl(null);
     setLoadedTaskId(null);
     setZoomedZoneId(null);
+    setTabs((ts) => ts.map((t) => (t.id === activeTabRef.current ? { ...t, savedSig: EMPTY_SIG, dirty: false, loadedTaskId: null, snap: null } : t)));
   };
   const stats = computeStats(selectedZone, players, thresholds);
   useEffect(() => {
@@ -1469,6 +1599,7 @@ export default function EIIEditor() {
       undo: penUndo, clear: penClear,
     },
     ps: { del: penDelete, delOn: false },
+    tabs: { items: tabs.map((t) => ({ id: t.id, label: tabLabel(t), active: t.id === activeTab, dirty: dirtyOf(t), go: () => switchTab(t.id), close: () => closeTab(t.id) })), add: newTab, canAdd: tabs.length < MAX_TABS },
     sel: {
       teamName: skTm[0], pos: skPos, comodin: skComodin, gk: skPos === "PT",
       pvStyle: "background:radial-gradient(circle at 35% 28%," + skMix(skTm[1], 0.45) + "," + skTm[1] + " 55%," + skMix(skTm[1], -0.32) + ");color:" + skTm[2] + ";box-shadow:0 0 0 2.5px #fff,0 0 0 5.5px " + skRing,
@@ -1491,8 +1622,8 @@ export default function EIIEditor() {
       <>
         <LibraryPage
           library={library} loaded={libraryLoaded} loadError={libraryLoadError} error={libError} thresholds={thresholds} initials={initials}
-          onRetry={reloadLibrary} onOpen={(t) => { loadTask(t); setShowLibrary(false); }} onRename={renameTask} onDelete={deleteTask}
-          onBack={() => setShowLibrary(false)} onNew={() => { reset(); setShowLibrary(false); }}
+          onRetry={reloadLibrary} onOpen={openTask} onRename={renameTask} onDelete={deleteTask}
+          onBack={() => setShowLibrary(false)} onNew={() => { if (newTab()) setShowLibrary(false); }}
         />
         {showUserAdmin && <UserAdminModal {...auth} />}
       </>
@@ -1527,6 +1658,10 @@ export default function EIIEditor() {
         .text-rose-300, .text-rose-400 { color: #EF4444 !important; }
         .bg-rose-700, .hover\\:bg-rose-700:hover { background-color: #EF4444 !important; }
       `}</style>
+      {closeAsk !== null && (() => {
+        const t = tabs.find((x) => x.id === closeAsk);
+        return t ? <CloseTabDialog name={tabLabel(t)} onCancel={() => setCloseAsk(null)} onClose={() => doCloseTab(closeAsk)} /> : null;
+      })()}
       {showNewTask && (
         <NewTaskDialog loadedTask={loadedTask} onClose={() => setShowNewTask(false)} onSaveFirst={() => { setShowNewTask(false); setShowSaveForm(true); }} onNew={() => { reset(); setShowNewTask(false); say("Nueva tarea"); }} />
       )}
