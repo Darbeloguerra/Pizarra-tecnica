@@ -663,6 +663,7 @@ export default function EIIEditor() {
   };
   const onPenLabel = (id, e) => { e.stopPropagation(); setSelPenId(id); setPenMenu((m) => (m === id ? null : id)); penFlash("Elige si esta forma cuenta EII"); };
   const onPenPick = (id, v, e) => { e.stopPropagation(); penSave(); penSet(id, (q) => ({ ...q, eii: v })); setPenMenu(null); penFlash(v ? "Cuenta EII" : "Sin EII (marca)"); };
+  const onPenToggle = (id, k, e) => { e.stopPropagation(); penSave(); penSet(id, (q) => ({ ...q, [k]: !q[k] })); };
   const onPenDelete = (id, e) => { e.stopPropagation(); penSave(); setPens((ps) => ps.filter((q) => q.id !== id)); setSelPenId(null); setPenMenu(null); penFlash("Forma eliminada"); };
   useEffect(() => {
     const onMove = (e) => {
@@ -1795,7 +1796,7 @@ export default function EIIEditor() {
                 <PenLayer
                   shapes={pens} selId={selPenId} menuId={penMenu} ink={penInk} inkHold={penHold} inkColor={drawColor}
                   interactive={!drawTool || drawTool === "pen"} hitShapes={!drawTool || drawTool === "pen"}
-                  players={players} onShapeDown={onPenShapeDown} onHandle={onPenHandle} onLabel={onPenLabel} onPickEii={onPenPick} onDelete={onPenDelete}
+                  players={players} onShapeDown={onPenShapeDown} onHandle={onPenHandle} onLabel={onPenLabel} onPickEii={onPenPick} onDelete={onPenDelete} onToggle={onPenToggle}
                 />
                 {materials.map((m) => (
                   <g key={m.id} onPointerDown={startMoveMaterial(m.id)} style={{ cursor: passThru ? "inherit" : "grab", pointerEvents: passThru ? "none" : undefined }}>
