@@ -1,6 +1,53 @@
 // Pantallas previas a la app: cargando / error de conexión, código de recuperación y acceso con PIN.
-// Devuelve null cuando ya hay un usuario dentro (se muestra la pizarra).
-const gateInputStyle = { background: "#122440", border: "1px solid transparent", color: "#F0F4FF" };
+// Diseño del boceto "Acceso con PIN" (Login.dc.html). Devuelve null cuando ya hay un usuario dentro.
+const ACCENT = "#0B6B45";
+const SG = "'Space Grotesk',sans-serif";
+const MONO = "'JetBrains Mono',monospace";
+const card = { width: "100%", maxWidth: 380, background: "#fff", border: "1px solid #E2E4DE", borderRadius: 20, padding: 32, boxSizing: "border-box", display: "flex", flexDirection: "column", gap: 20 };
+const h2 = { margin: 0, fontFamily: SG, fontSize: 26, fontWeight: 700 };
+const sub = { fontSize: 14, color: "#566070", lineHeight: 1.45 };
+const label = { display: "flex", flexDirection: "column", gap: 6, fontSize: 13, fontWeight: 600 };
+const field = { height: 46, border: "1px solid #D0D5DD", borderRadius: 10, padding: "0 12px", fontSize: 15, color: "#0F172A", background: "#fff", boxSizing: "border-box", fontFamily: "inherit" };
+const primary = { height: 48, border: 0, borderRadius: 12, background: ACCENT, color: "#fff", fontSize: 15, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" };
+const link = { border: 0, background: "transparent", padding: 0, fontSize: 13, fontWeight: 500, color: ACCENT, textAlign: "center", textDecoration: "underline", cursor: "pointer", fontFamily: "inherit" };
+const err = { margin: 0, fontSize: 13, color: "#9F1239" };
+
+function PinField({ value, onChange, onEnter, show, setShow, placeholder, autoFocus }) {
+  return (
+    <span style={{ display: "flex", alignItems: "center", border: "1px solid #D0D5DD", borderRadius: 10, paddingRight: 6 }}>
+      <input
+        type={show ? "text" : "password"} inputMode="numeric" autoFocus={autoFocus} placeholder={placeholder || "••••"} value={value}
+        onChange={(e) => onChange(e.target.value.replace(/\D/g, ""))}
+        onKeyDown={(e) => { if (e.key === "Enter" && onEnter) onEnter(); }}
+        style={{ flex: 1, minWidth: 0, height: 44, border: 0, padding: "0 12px", fontSize: 18, letterSpacing: ".3em", fontFamily: MONO, background: "transparent", color: "#0F172A", outline: "none" }}
+      />
+      <button type="button" onClick={() => setShow((v) => !v)} style={{ height: 34, padding: "0 10px", border: 0, borderRadius: 8, background: "#F3F4F1", fontSize: 12, fontWeight: 600, color: "#344054", cursor: "pointer", fontFamily: "inherit" }}>{show ? "Ocultar" : "Mostrar"}</button>
+    </span>
+  );
+}
+
+function Frame({ children }) {
+  return (
+    <div style={{ minHeight: "100vh", display: "flex", flexWrap: "wrap", fontFamily: "Inter,system-ui,sans-serif", color: "#0F172A", background: "#F3F4F1" }}>
+      <style>{`.pz-in:focus-within{outline:2px solid ${ACCENT};outline-offset:1px} .pz-in input:focus{outline:none}`}</style>
+      <section style={{ flex: "1 1 440px", minWidth: 0, background: ACCENT, color: "#fff", padding: 48, boxSizing: "border-box", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 32, position: "relative", overflow: "hidden" }}>
+        <svg viewBox="0 0 600 700" aria-hidden="true" style={{ position: "absolute", right: -120, bottom: -40, width: 760, height: "auto", opacity: 0.18 }}>
+          <g fill="none" stroke="#fff" strokeWidth="4"><rect x="40" y="40" width="520" height="620" /><path d="M40 350h520" /><circle cx="300" cy="350" r="90" /><rect x="150" y="40" width="300" height="130" /><rect x="215" y="40" width="170" height="50" /><rect x="150" y="530" width="300" height="130" /><rect x="215" y="610" width="170" height="50" /></g>
+        </svg>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, position: "relative" }}>
+          <svg width="40" height="40" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#fff" /><rect x="7" y="9" width="22" height="18" rx="2" fill="none" stroke={ACCENT} strokeWidth="1.8" /><path d="M18 9v18" stroke={ACCENT} strokeWidth="1.8" /><circle cx="18" cy="18" r="3.5" fill="none" stroke={ACCENT} strokeWidth="1.8" /></svg>
+          <span style={{ fontFamily: SG, fontWeight: 700, fontSize: 20 }}>Pizarra Técnica</span>
+        </div>
+        <div style={{ position: "relative", maxWidth: 460, display: "flex", flexDirection: "column", gap: 16 }}>
+          <h1 style={{ margin: 0, fontFamily: SG, fontSize: 48, lineHeight: 1.05, fontWeight: 700, letterSpacing: "-0.03em" }}>Dibuja la tarea. Mide su carga.</h1>
+          <p style={{ margin: 0, fontSize: 17, lineHeight: 1.5, opacity: 0.92 }}>Calcula el espacio por jugador (EII) y la dosificación mientras colocas las zonas en el campo.</p>
+        </div>
+        <span style={{ position: "relative", fontSize: 13, opacity: 0.85 }}>Sub-19 · Tabla 4.2, Castellano &amp; Casamichana (2016)</span>
+      </section>
+      <section style={{ flex: "1 1 440px", minWidth: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: 32, boxSizing: "border-box" }}>{children}</section>
+    </div>
+  );
+}
 
 export default function AuthGate({
   users, usersLoadError, reloadUsers, showNewRecoveryCode, setShowNewRecoveryCode, authedUser, setAuthedUser,
@@ -12,153 +59,95 @@ export default function AuthGate({
   if (users === null) {
     if (usersLoadError) {
       return (
-        <div className="h-screen w-full flex items-center justify-center p-4" style={{ background: "#060D1A" }}>
-          <div className="w-full max-w-sm rounded-xl p-6 text-center" style={{ background: "#0E1E35", border: "1px solid #1A3050" }}>
-            <p className="text-sm mb-4" style={{ color: "#F0F4FF" }}>No se pudo conectar con el servidor para comprobar los usuarios.</p>
-            <p className="text-xs mb-4" style={{ color: "#8BA4C0" }}>Por seguridad, nunca se muestra "crear primer usuario" cuando esto pasa: podría borrar el acceso de tus compañeros. Comprueba tu conexión y reintenta.</p>
-            <button onClick={reloadUsers} className="w-full py-2 rounded-md text-sm font-semibold" style={{ background: "#F5C518", color: "#060D1A" }}>
-              Reintentar
-            </button>
+        <Frame>
+          <div style={card}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <h2 style={h2}>Sin conexión</h2>
+              <span style={sub}>No se pudo conectar con el servidor para comprobar los usuarios.</span>
+            </div>
+            <span style={{ ...sub, fontSize: 13 }}>Por seguridad, nunca se muestra «crear primer usuario» cuando esto pasa: podría borrar el acceso de tus compañeros. Comprueba tu conexión y reintenta.</span>
+            <button type="button" onClick={reloadUsers} style={primary}>Reintentar</button>
           </div>
-        </div>
+        </Frame>
       );
     }
-    return (
-      <div className="h-screen w-full flex items-center justify-center text-sm" style={{ background: "#060D1A", color: "#8BA4C0" }}>
-        Cargando…
-      </div>
-    );
+    return <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#F3F4F1", color: "#566070", fontFamily: "Inter,system-ui,sans-serif", fontSize: 14 }}>Cargando…</div>;
   }
   if (showNewRecoveryCode) {
     return (
-      <div className="h-screen w-full flex items-center justify-center p-4" style={{ background: "#060D1A" }}>
-        <div className="w-full max-w-sm rounded-xl p-6" style={{ background: "#0E1E35", border: "1px solid #F5C518" }}>
-          <h1 className="text-lg font-bold mb-2" style={{ color: "#F0F4FF" }}>Guarda este código</h1>
-          <p className="text-xs mb-4 leading-snug" style={{ color: "#8BA4C0" }}>
-            Es tu <b style={{ color: "#F0F4FF" }}>código de recuperación</b>. Solo se muestra esta vez. Si algún día olvidas tu PIN de administrador, lo necesitarás para poder restablecer el acceso — sin él, no hay forma de recuperarlo. Anótalo en un sitio seguro (no en esta pantalla, no se guarda para ti).
-          </p>
-          <div className="w-full mb-4 px-3 py-3 rounded-md text-center text-xl font-bold tracking-[4px]" style={{ background: "#122440", border: "1px solid #1A3050", color: "#F5C518" }}>
-            {showNewRecoveryCode.code}
+      <Frame>
+        <div style={card}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <h2 style={h2}>Guarda este código</h2>
+            <span style={sub}>Es tu <b style={{ color: "#0F172A" }}>código de recuperación</b>. Solo se muestra esta vez. Si algún día olvidas tu PIN de administrador, lo necesitarás para restablecer el acceso.</span>
           </div>
-          <button
-            onClick={() => { if (showNewRecoveryCode.pendingUser) setAuthedUser(showNewRecoveryCode.pendingUser); setShowNewRecoveryCode(null); }}
-            className="w-full py-2 rounded-md text-sm font-semibold"
-            style={{ background: "#F5C518", color: "#060D1A" }}
-          >
-            Ya lo he guardado, continuar
-          </button>
+          <div style={{ padding: "14px 12px", borderRadius: 10, background: "#F3F4F1", border: "1px solid #E2E4DE", textAlign: "center", fontFamily: MONO, fontSize: 22, fontWeight: 500, letterSpacing: ".18em", color: ACCENT }}>{showNewRecoveryCode.code}</div>
+          <button type="button" style={primary} onClick={() => { if (showNewRecoveryCode.pendingUser) setAuthedUser(showNewRecoveryCode.pendingUser); setShowNewRecoveryCode(null); }}>Ya lo he guardado, continuar</button>
         </div>
-      </div>
+      </Frame>
     );
   }
   if (!authedUser) {
+    if (users.length === 0) {
+      return (
+        <Frame>
+          <form style={card} onSubmit={(e) => { e.preventDefault(); createFirstAdmin(); }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <h2 style={h2}>Primer acceso</h2>
+              <span style={sub}>Crea tu usuario administrador.</span>
+            </div>
+            <label style={label}>Tu nombre
+              <input className="pz-in" placeholder="Nombre" value={setupNameDraft} onChange={(e) => setSetupNameDraft(e.target.value)} style={field} />
+            </label>
+            <label style={label}>PIN
+              <PinField value={setupPinDraft} onChange={setSetupPinDraft} onEnter={createFirstAdmin} show={showSetupPin} setShow={setShowSetupPin} placeholder="4-8 dígitos" />
+            </label>
+            {authError && <p style={err}>{authError}</p>}
+            <button type="submit" style={primary}>Crear y entrar</button>
+          </form>
+        </Frame>
+      );
+    }
+    if (showForgotPin) {
+      return (
+        <Frame>
+          <form style={card} onSubmit={(e) => { e.preventDefault(); if (recoveryVerified) setNewAdminPinAfterRecovery(); else verifyRecoveryCode(); }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <h2 style={h2}>Recuperar acceso</h2>
+              <span style={sub}>{recoveryVerified ? "Código correcto. Elige tu nuevo PIN de administrador." : "Usa el código de recuperación que se te mostró al crear el usuario administrador. Solo permite elegir un PIN nuevo para el admin; nadie más se ve afectado."}</span>
+            </div>
+            {!recoveryVerified ? (
+              <label style={label}>Código de recuperación
+                <input className="pz-in" placeholder="XXXX-XXXX" value={recoveryCodeInput} onChange={(e) => setRecoveryCodeInput(e.target.value)} style={{ ...field, fontFamily: MONO, textTransform: "uppercase" }} />
+              </label>
+            ) : (
+              <label style={label}>Nuevo PIN
+                <PinField value={recoveryNewPin} onChange={setRecoveryNewPin} onEnter={setNewAdminPinAfterRecovery} show={showRecoveryNewPin} setShow={setShowRecoveryNewPin} placeholder="4-8 dígitos" autoFocus />
+              </label>
+            )}
+            {authError && <p style={err}>{authError}</p>}
+            <button type="submit" style={primary}>{recoveryVerified ? "Guardar PIN y entrar" : "Verificar código"}</button>
+            <button type="button" style={link} onClick={() => { setShowForgotPin(false); setRecoveryCodeInput(""); setAuthError(""); }}>Volver a entrar</button>
+          </form>
+        </Frame>
+      );
+    }
     return (
-      <div className="h-screen w-full flex items-center justify-center p-4" style={{ background: "#060D1A" }}>
-        <style>{`
-          .gate-input { transition: border-color .15s, box-shadow .15s; }
-          .gate-input:focus { border-color: #F5C518 !important; outline: none; box-shadow: 0 0 0 3px rgba(245,197,24,0.18); }
-        `}</style>
-        <div className="w-full max-w-sm rounded-xl p-6" style={{ background: "#0E1E35", border: "1px solid #1A3050" }}>
-          <h1 className="text-xl font-bold mb-1" style={{ color: "#F0F4FF" }}>Pizarra Técnica</h1>
-          <p className="text-xs mb-5" style={{ color: "#8BA4C0" }}>Diseñador de tareas</p>
-          {users.length === 0 ? (
-            <>
-              <p className="text-xs mb-3" style={{ color: "#8BA4C0" }}>Primer acceso: crea tu usuario administrador.</p>
-              <input
-                placeholder="Tu nombre" value={setupNameDraft}
-                onChange={(e) => setSetupNameDraft(e.target.value)}
-                className="w-full mb-2 px-3 py-2 gate-input rounded-md text-sm outline-none"
-                style={gateInputStyle}
-              />
-              <div className="relative mb-3">
-                <input
-                  placeholder="PIN (4-8 dígitos)" inputMode="numeric" type={showSetupPin ? "text" : "password"} value={setupPinDraft}
-                  onChange={(e) => setSetupPinDraft(e.target.value.replace(/\D/g, ""))}
-                  onKeyDown={(e) => { if (e.key === "Enter") createFirstAdmin(); }}
-                  className="w-full px-3 py-2 pr-9 gate-input rounded-md text-sm tracking-widest outline-none"
-                  style={gateInputStyle}
-                />
-                <button type="button" onClick={() => setShowSetupPin((v) => !v)} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs" style={{ color: "#8BA4C0" }}>
-                  {showSetupPin ? "🙈" : "👁"}
-                </button>
-              </div>
-              {authError && <p className="text-xs mb-2" style={{ color: "#EF4444" }}>{authError}</p>}
-              <button onClick={createFirstAdmin} className="w-full py-2 rounded-md text-sm font-semibold" style={{ background: "#F5C518", color: "#060D1A" }}>
-                Crear y entrar
-              </button>
-            </>
-          ) : (
-            <>
-              <div className="relative mb-3">
-                <input
-                  placeholder="PIN" inputMode="numeric" autoFocus type={showLoginPin ? "text" : "password"} value={pinInput}
-                  onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
-                  onKeyDown={(e) => { if (e.key === "Enter") tryLogin(); }}
-                  className="w-full px-3 py-2.5 pr-9 gate-input rounded-md text-lg text-center tracking-[8px] outline-none"
-                  style={gateInputStyle}
-                />
-                <button type="button" onClick={() => setShowLoginPin((v) => !v)} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs" style={{ color: "#8BA4C0" }}>
-                  {showLoginPin ? "🙈" : "👁"}
-                </button>
-              </div>
-              {authError && <p className="text-xs mb-2" style={{ color: "#EF4444" }}>{authError}</p>}
-              <button onClick={tryLogin} className="w-full py-2 rounded-md text-sm font-semibold" style={{ background: "#F5C518", color: "#060D1A" }}>
-                Entrar
-              </button>
-              <p className="text-[10px] mt-4" style={{ color: "#4A6680" }}>¿No tienes PIN? Pídeselo a quien te dio acceso a esta pizarra.</p>
-              {!showForgotPin ? (
-                <button onClick={() => setShowForgotPin(true)} className="text-[10px] mt-2 underline" style={{ color: "#8BA4C0" }}>
-                  ¿Eres el admin y olvidaste tu PIN?
-                </button>
-              ) : !recoveryVerified ? (
-                <div className="mt-3 p-3 rounded-md" style={{ background: "#122440", border: "1px solid #1A3050" }}>
-                  <p className="text-xs mb-2 leading-snug" style={{ color: "#F0F4FF" }}>
-                    Introduce el código de recuperación que se te mostró al crear el usuario administrador. Solo te dejará elegir un PIN nuevo para el admin — nadie más se ve afectado.
-                  </p>
-                  <input
-                    placeholder="XXXX-XXXX" value={recoveryCodeInput}
-                    onChange={(e) => setRecoveryCodeInput(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter") verifyRecoveryCode(); }}
-                    className="w-full mb-2 px-3 py-2 gate-input rounded-md text-sm tracking-widest uppercase outline-none"
-                    style={gateInputStyle}
-                  />
-                  {authError && <p className="text-xs mb-2" style={{ color: "#EF4444" }}>{authError}</p>}
-                  <div className="flex gap-2">
-                    <button onClick={verifyRecoveryCode} className="flex-1 py-1.5 rounded-md text-xs font-semibold" style={{ background: "#F5C518", color: "#060D1A" }}>
-                      Verificar código
-                    </button>
-                    <button onClick={() => { setShowForgotPin(false); setRecoveryCodeInput(""); setAuthError(""); }} className="flex-1 py-1.5 rounded-md text-xs" style={{ background: "#1A3050", color: "#8BA4C0" }}>
-                      Cancelar
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="mt-3 p-3 rounded-md" style={{ background: "#122440", border: "1px solid #22C55E" }}>
-                  <p className="text-xs mb-2 leading-snug" style={{ color: "#F0F4FF" }}>
-                    Código correcto. Elige tu nuevo PIN de administrador.
-                  </p>
-                  <div className="relative mb-2">
-                    <input
-                      placeholder="Nuevo PIN (4-8 dígitos)" inputMode="numeric" autoFocus type={showRecoveryNewPin ? "text" : "password"} value={recoveryNewPin}
-                      onChange={(e) => setRecoveryNewPin(e.target.value.replace(/\D/g, ""))}
-                      onKeyDown={(e) => { if (e.key === "Enter") setNewAdminPinAfterRecovery(); }}
-                      className="w-full px-3 py-2 pr-9 gate-input rounded-md text-sm tracking-widest outline-none"
-                      style={gateInputStyle}
-                    />
-                    <button type="button" onClick={() => setShowRecoveryNewPin((v) => !v)} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs" style={{ color: "#8BA4C0" }}>
-                      {showRecoveryNewPin ? "🙈" : "👁"}
-                    </button>
-                  </div>
-                  {authError && <p className="text-xs mb-2" style={{ color: "#EF4444" }}>{authError}</p>}
-                  <button onClick={setNewAdminPinAfterRecovery} className="w-full py-1.5 rounded-md text-xs font-semibold" style={{ background: "#22C55E", color: "#060D1A" }}>
-                    Guardar PIN y entrar
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      </div>
+      <Frame>
+        <form style={card} onSubmit={(e) => { e.preventDefault(); tryLogin(); }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <h2 style={h2}>Entrar</h2>
+            <span style={{ fontSize: 14, color: "#566070" }}>Introduce tu PIN.</span>
+          </div>
+          <label style={label}>PIN
+            <PinField value={pinInput} onChange={setPinInput} onEnter={tryLogin} show={showLoginPin} setShow={setShowLoginPin} autoFocus />
+          </label>
+          {authError && <p style={err}>{authError}</p>}
+          <button type="submit" style={primary}>Entrar</button>
+          <span style={{ fontSize: 12, color: "#566070", textAlign: "center" }}>¿No tienes PIN? Pídeselo a quien te dio acceso a esta pizarra.</span>
+          <button type="button" style={link} onClick={() => setShowForgotPin(true)}>¿Eres el admin y olvidaste tu PIN?</button>
+        </form>
+      </Frame>
     );
   }
   return null;
