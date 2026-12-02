@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { computeStats } from "../../calc/stats.js";
 import { SCALE, VB_W, VB_H, TEAM_COLOR } from "../../calc/constants.js";
-import { Modal, dlg } from "./Dialogs.jsx";
+import { Modal, dlg, ClassifyDialog } from "./Dialogs.jsx";
+import { CLASS_SINGLE, classTags } from "../../calc/classification.js";
 
 // Página «Biblioteca de tareas» con el marcado y estilos del boceto (Library.dc.html), conectada a los datos reales.
 const Q = {
@@ -32,7 +33,7 @@ function preview(task, thresholds) {
   };
 }
 
-export default function LibraryPage({ library, loaded, loadError, error, thresholds, initials, onRetry, onOpen, onRename, onDelete, onBack, onNew }) {
+export default function LibraryPage({ library, loaded, loadError, error, thresholds, initials, onRetry, onOpen, onRename, onDelete, onClassify, onBack, onNew }) {
   const [query, setQuery] = useState("");
   const [demand, setDemand] = useState("all");
   const [min, setMin] = useState("");
@@ -40,8 +41,11 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
   const [renaming, setRenaming] = useState(null);
   const [draft, setDraft] = useState("");
   const [confirm, setConfirm] = useState(null);
+  const [classifying, setClassifying] = useState(null);
+  const [cf, setCf] = useState({ orientada: "", fase: "", estrategia: "" });
   const base = library.filter((t) => t.name.toLowerCase().includes(query.trim().toLowerCase()) && (!min || t.summary.maxTeamPlayers >= Number(min)) && (!max || t.summary.maxTeamPlayers <= Number(max)));
-  const tasks = demand === "all" ? base : base.filter((t) => t.summary.demands.includes(demand));
+  const byDemand = demand === "all" ? base : base.filter((t) => t.summary.demands.includes(demand));
+  const tasks = byDemand.filter((t) => CLASS_SINGLE.every((f) => !cf[f.key] || t.classification?.[f.key] === cf[f.key]));
   const keys = ["all", "fuerza", "resistencia", "velocidad", "recuperatorio"];
   return (
     <div style={{ minHeight: "100vh", background: "#F3F4F1", fontFamily: F, color: "#0F172A", display: "flex", flexDirection: "column" }}>
@@ -82,6 +86,12 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
               </button>
             ))}
           </div>
+          {CLASS_SINGLE.map((f) => (
+            <select key={f.key} aria-label={f.label} value={cf[f.key]} onChange={(e) => setCf({ ...cf, [f.key]: e.target.value })} style={{ height: 40, border: "1px solid #E2E4DE", borderRadius: 10, padding: "0 8px", fontFamily: "inherit", fontSize: 13, background: "#fff", maxWidth: 190 }}>
+              <option value="">{f.label}: todas</option>
+              {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          ))}
           <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#566070" }}>
             Jugadores por equipo
             <input type="number" value={min} onChange={(e) => setMin(e.target.value)} placeholder="mín" aria-label="Mínimo de jugadores" style={numIn} />
@@ -125,11 +135,19 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
                     <span style={{ padding: "4px 10px", borderRadius: 999, fontWeight: 600, ...chipStyle(qd.chip) }}>{qd.label}</span>
                     <span style={{ color: "#566070", fontFamily: MONO }}>{p.size} m · {p.players} jug. · EII {p.eii}</span>
                   </div>
+                  {classTags(t.classification).length > 0 && (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                      {classTags(t.classification).map((g) => <span key={g} style={{ padding: "2px 8px", borderRadius: 999, background: "#F3F4F1", color: "#566070", fontSize: 11 }}>{g}</span>)}
+                    </div>
+                  )}
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 2 }}>
                   <button type="button" onClick={() => onOpen(t)} style={{ ...tl, flex: 1, justifyContent: "center", height: 38, background: "#101828", borderColor: "#101828", color: "#fff", fontWeight: 600 }}>Abrir tarea</button>
                   <button type="button" aria-label="Renombrar" onClick={() => { if (renaming === t.id) { onRename(t.id, draft); setRenaming(null); } else { setRenaming(t.id); setDraft(t.name); } }} style={{ ...tl, width: 38, height: 38, padding: 0, justifyContent: "center" }}>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+                  </button>
+                  <button type="button" aria-label="Clasificar" title="Clasificar" onClick={() => setClassifying(t)} style={{ ...tl, width: 38, height: 38, padding: 0, justifyContent: "center" }}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 12l-8 8-9-9V3h8z" /><circle cx="7.5" cy="7.5" r="1" /></svg>
                   </button>
                   <button type="button" aria-label="Eliminar" onClick={() => setConfirm(t)} style={{ ...tl, width: 38, height: 38, padding: 0, justifyContent: "center", color: "#9F1239" }}>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
@@ -140,6 +158,7 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
           })}
         </section>
       </main>
+      {classifying && <ClassifyDialog task={classifying} onClose={() => setClassifying(null)} onSave={async (id, c) => { if (await onClassify(id, c)) setClassifying(null); }} />}
       {confirm && (
         <Modal title="Eliminar tarea" onClose={() => setConfirm(null)} width={380}>
           <span style={{ fontSize: 14, color: "#566070" }}>«{confirm.name}» se eliminará de la biblioteca compartida. No se puede deshacer.</span>
