@@ -42,7 +42,7 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
   const [draft, setDraft] = useState("");
   const [confirm, setConfirm] = useState(null);
   const [classifying, setClassifying] = useState(null);
-  const [cf, setCf] = useState({ orientada: "", fase: "", estrategia: "" });
+  const [cf, setCf] = useState({ fase: "", estrategia: "" });
   const base = library.filter((t) => t.name.toLowerCase().includes(query.trim().toLowerCase()) && (!min || t.summary.maxTeamPlayers >= Number(min)) && (!max || t.summary.maxTeamPlayers <= Number(max)));
   const byDemand = demand === "all" ? base : base.filter((t) => t.summary.demands.includes(demand));
   const tasks = byDemand.filter((t) => CLASS_SINGLE.every((f) => !cf[f.key] || t.classification?.[f.key] === cf[f.key]));
