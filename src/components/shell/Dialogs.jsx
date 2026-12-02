@@ -1,6 +1,6 @@
 import { useState } from "react";
 import ClassificationFields from "./ClassificationFields.jsx";
-import { cleanClass } from "../../calc/classification.js";
+import { cleanClass, classComplete } from "../../calc/classification.js";
 // Diálogos con el estilo claro del boceto (tarjeta blanca, borde #E2E4DE, acento #0B6B45).
 const F = "Inter, system-ui, sans-serif";
 const btn = { height: 40, padding: "0 16px", border: "1px solid #E2E4DE", borderRadius: 10, background: "#fff", color: "#0F172A", fontSize: 13, fontWeight: 500, fontFamily: F, cursor: "pointer", boxSizing: "border-box" };
@@ -31,30 +31,26 @@ export function Modal({ title, onClose, children, width = 420, dismissable = tru
 }
 
 export function SaveDialog({ loadedTask, name, setName, classification, setClassification, busy, error, onSave, onOverwrite, onClose }) {
-  const [openCls0, setOpenCls] = useState(null);
-  const openCls = openCls0 ?? !!cleanClass(classification);
+  const [miss, setMiss] = useState(false);
+  const guard = (fn) => () => { if (!classComplete(classification)) { setMiss(true); return; } setMiss(false); fn(); };
   return (
     <Modal title="Guardar tarea" onClose={onClose}>
       {loadedTask && (
         <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 12, borderRadius: 12, background: "#F3F4F1" }}>
           <span style={{ fontSize: 13, color: "#566070" }}>Estás editando «{loadedTask.name}»</span>
-          <button type="button" disabled={busy} onClick={onOverwrite} style={{ ...btnMain, opacity: busy ? 0.6 : 1 }}>{busy ? "Guardando…" : "Sobrescribir cambios"}</button>
+          <button type="button" disabled={busy} onClick={guard(onOverwrite)} style={{ ...btnMain, opacity: busy ? 0.6 : 1 }}>{busy ? "Guardando…" : "Sobrescribir cambios"}</button>
         </div>
       )}
       <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13, color: "#566070" }}>
         {loadedTask ? "O guardar como nueva" : "Nombre de la tarea"}
-        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") onSave(); }} placeholder={`Tarea ${new Date().toLocaleDateString("es-ES")}`} style={input} />
+        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") guard(onSave)(); }} placeholder={`Tarea ${new Date().toLocaleDateString("es-ES")}`} style={input} />
       </label>
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <button type="button" onClick={() => setOpenCls(!openCls)} style={{ ...btn, justifyContent: "space-between", display: "flex", alignItems: "center", width: "100%" }}>
-          <span>Clasificación (opcional){cleanClass(classification) ? " ✓" : ""}</span><span>{openCls ? "▲" : "▼"}</span>
-        </button>
-        {openCls && <ClassificationFields value={classification} onChange={setClassification} />}
-      </div>
+      <ClassificationFields value={classification} onChange={setClassification} />
+      {miss && <span style={{ fontSize: 12, color: "#9F1239" }}>Elige la fase del juego y la estrategia didáctica para guardar.</span>}
       {error && <span style={{ fontSize: 12, color: "#9F1239" }}>{error}</span>}
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
         <button type="button" onClick={onClose} style={btn}>Cancelar</button>
-        <button type="button" disabled={busy} onClick={onSave} style={{ ...(loadedTask ? btnDark : btnMain), opacity: busy ? 0.6 : 1 }}>{busy ? "Guardando…" : loadedTask ? "Guardar como nueva" : "Guardar"}</button>
+        <button type="button" disabled={busy} onClick={guard(onSave)} style={{ ...(loadedTask ? btnDark : btnMain), opacity: busy ? 0.6 : 1 }}>{busy ? "Guardando…" : loadedTask ? "Guardar como nueva" : "Guardar"}</button>
       </div>
     </Modal>
   );
@@ -191,12 +187,14 @@ export function RoleDialog({ next, teamLabel, onApply }) {
 
 export function ClassifyDialog({ task, onSave, onClose }) {
   const [c, setC] = useState(task.classification || null);
+  const [miss, setMiss] = useState(false);
   return (
     <Modal title={`Clasificar «${task.name}»`} onClose={onClose} width={520}>
       <ClassificationFields value={c} onChange={setC} />
+      {miss && <span style={{ fontSize: 12, color: "#9F1239" }}>Elige la fase del juego y la estrategia didáctica.</span>}
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
         <button type="button" onClick={onClose} style={btn}>Cancelar</button>
-        <button type="button" onClick={() => onSave(task.id, cleanClass(c))} style={btnMain}>Guardar clasificación</button>
+        <button type="button" onClick={() => { if (!classComplete(c)) { setMiss(true); return; } onSave(task.id, cleanClass(c)); }} style={btnMain}>Guardar clasificación</button>
       </div>
     </Modal>
   );
