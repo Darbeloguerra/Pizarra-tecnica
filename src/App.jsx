@@ -18,7 +18,7 @@ import UserAdminModal from "./components/UserAdminModal.jsx";
 import { encodeGif } from "./calc/gif.js";
 import { sceneAt, SEGMENT_MS } from "./calc/animation.js";
 import useAnimation from "./core/useAnimation.js";
-import PlayerToken from "./components/pitch/PlayerToken.jsx";
+import PlayerToken, { TOKEN_SCALE } from "./components/pitch/PlayerToken.jsx";
 import MarkerShape from "./components/pitch/MarkerShape.jsx";
 import SketchDefs from "./components/pitch/SketchDefs.jsx";
 import { PITCH_BASE_SVG, PITCH_LINES_SVG } from "./components/pitch/sketchArt.js";
@@ -162,6 +162,21 @@ export default function EIIEditor() {
   const setTokenStyle = (v) => {
     setTokenStyleRaw(v);
     try { localStorage.setItem("pizarra.ficha", v); } catch (err) {}
+  };
+  const [tokenSize, setTokenSizeRaw] = useState(() => {
+    try { const v = localStorage.getItem("pizarra.fichaTam"); return ["auto", "normal", "small", "mini"].includes(v) ? v : "auto"; } catch (err) { return "auto"; }
+  });
+  const setTokenSize = (v) => {
+    setTokenSizeRaw(v);
+    try { localStorage.setItem("pizarra.fichaTam", v); } catch (err) {}
+  };
+  const [compactTokens, setCompactTokensRaw] = useState(() => {
+    try { return localStorage.getItem("pizarra.fichaCompacta") === "1"; } catch (err) { return false; }
+  });
+  const toggleCompact = () => {
+    const next = !compactTokens;
+    setCompactTokensRaw(next);
+    try { localStorage.setItem("pizarra.fichaCompacta", next ? "1" : "0"); } catch (err) {}
   };
   const [theme, setThemeRaw] = useState(() => {
     try { return localStorage.getItem("pizarra.tema") === "dark" ? "dark" : "light"; } catch (err) { return "light"; }
@@ -1438,6 +1453,32 @@ export default function EIIEditor() {
   const SK_POS = [["PT", "Portero"], ["LD", "Lateral derecho"], ["LI", "Lateral izquierdo"], ["CT", "Central"], ["MC", "Mediocentro"], ["INT", "Interior"], ["EXT", "Extremo"], ["DL", "Delantero"], ["", "Sin posición"]];
   const skOn = "background:#fff;color:#0F172A;box-shadow:0 1px 2px rgba(15,23,42,.12);";
   const skOff = "background:transparent;color:#566070;box-shadow:none;";
+  // Tamaño de las fichas: fijo, o "auto" (se reducen si alguna zona tiene pocos m² por jugador).
+  let tokenScale = ({ normal: TOKEN_SCALE, small: 0.68, mini: 0.54 })[tokenSize];
+  if (tokenScale === undefined) {
+    let minRatio = Infinity;
+    zones.forEach((z) => {
+      const st = computeStats(z, players, thresholds);
+      if (st.inside.length >= 3 && st.areaM2 > 0) minRatio = Math.min(minRatio, st.areaM2 / st.inside.length);
+    });
+    tokenScale = !isFinite(minRatio) || minRatio >= 50 ? TOKEN_SCALE : minRatio <= 15 ? 0.62 : 0.62 + ((minRatio - 15) / 35) * (TOKEN_SCALE - 0.62);
+  }
+  // Obstáculos para colocar las etiquetas de zona donde no molesten (coordenadas del campo): círculos [x, y, r] y rectángulos [x1, y1, x2, y2].
+  const tokR = 20.8 * tokenScale + 4;
+  const labelCircles = [
+    ...players.map((p) => [p.x, p.y, tokR]),
+    ...goalkeepers.map((k) => [k.x, k.y, tokR]),
+    ...balls.map((b) => [b.x, b.y, 14]),
+    ...miniGoals.map((g) => [g.x, g.y, 26]),
+    ...materials.map((m) => [m.x, m.y, m.type === "biggoal" ? 40 : 18]),
+    ...texts.map((t) => [t.x, t.y, 28]),
+  ];
+  const labelRects = [
+    [0, VB_H / 2 - 50, 36, VB_H / 2 + 50],
+    [VB_W - 36, VB_H / 2 - 50, VB_W, VB_H / 2 + 50],
+    ...markers.map((m) => [m.x, m.y, m.x + m.w, m.y + m.h]),
+  ];
+  const placedPills = [];
   const sOn = "background:#101828;color:#fff;border-color:#101828;";
   const sOff = "background:#fff;color:#0F172A;border-color:#D0D5DD;";
   const RON = "background:#101828;color:#fff";
@@ -1609,7 +1650,8 @@ export default function EIIEditor() {
       pickAtk: () => setSkRole("poseedor"), pickDef: () => { if (!skComodin) setSkRole("defensor"); },
       place: () => { if (skPos === "PT" && !skComodin) addGoalkeeper(); else addPlayer(SK_TEAM[skTeam], skComodin ? "" : skPos, skComodin ? "poseedor" : skRole); say("Ficha colocada en el campo"); },
     },
-    ficha: { pickC: () => setTokenStyle("circle"), pickS: () => setTokenStyle("jersey"), cStyle: tokenStyle === "circle" ? sOn : sOff, sStyle: tokenStyle === "jersey" ? sOn : sOff },
+    ficha: { pickC: () => setTokenStyle("circle"), pickS: () => setTokenStyle("jersey"), cStyle: tokenStyle === "circle" ? sOn : sOff, sStyle: tokenStyle === "jersey" ? sOn : sOff,
+      size: tokenSize, setSize: setTokenSize, compact: compactTokens, toggleCompact, on: sOn, off: sOff },
     mat: { cone: () => addMaterial("cone"), pica: () => addMaterial("pole"), balon: addBall, mini: addMiniGoal, porteria: () => addMaterial("biggoal") },
     toast: { on: !!toastMsg, t: toastMsg },
   };
@@ -1767,21 +1809,57 @@ export default function EIIEditor() {
                   const labelText = `${String(+(z.w / SCALE).toFixed(1)).replace(".", ",")}×${String(+(z.h / SCALE).toFixed(1)).replace(".", ",")} m · EII ${zStats.eii !== null ? Math.round(zStats.eii) : "–"} · ${({ resistencia: "Resistencia", fuerza: "Fuerza", velocidad: "Velocidad", recuperatorio: "Recuperación" })[zStats.quadrant] || "Sin jugadores"}`;
                   const pillH = 26;
                   const pillW = labelText.length * 6.3 + 30;
-                  // La etiqueta va fuera de la zona para no tapar el diseño: arriba (según lo que se ve en pantalla) si cabe; si no, debajo; solo en último caso dentro.
+                  // La etiqueta va en vertical, pegada a un lado de la zona (derecha si cabe, si no izquierda), para no tapar el diseño.
                   // En ½ campo la vista está girada, así que se calcula en ejes de pantalla y se devuelve a ejes del campo.
                   const toScr = (x, y) => (!halfMode ? [x, y] : halfSide === "l" ? [VB_H - y, x] : [y, VB_W - x]);
                   const toFld = (sx, sy) => (!halfMode ? [sx, sy] : halfSide === "l" ? [sy, VB_H - sx] : [VB_W - sy, sx]);
                   const sc = [toScr(z.x, z.y), toScr(z.x + z.w, z.y + z.h)];
                   const sLeft = Math.min(sc[0][0], sc[1][0]);
+                  const sRight = Math.max(sc[0][0], sc[1][0]);
                   const sTop = Math.min(sc[0][1], sc[1][1]);
                   const sBottom = Math.max(sc[0][1], sc[1][1]);
+                  const sMaxX = halfMode ? VB_H - 4 : VB_W - 4;
                   const sMaxY = halfMode ? VB_W / 2 - 4 : VB_H - 4;
-                  const sAbove = sTop - 23 - 14 >= 4;
-                  const sBelow = sBottom + 23 + 14 <= sMaxY;
-                  const sCy = sAbove ? sTop - 23 : sBelow ? sBottom + 23 : sTop + 23;
-                  const [pillCx, pillCy] = toFld(sLeft + 22 + pillW / 2, sCy);
+                  // Candidatos (en ejes de pantalla): derecha e izquierda en vertical; arriba y abajo en horizontal. Se elige el primero libre.
+                  const midY = (sTop + sBottom) / 2;
+                  const midX = (sLeft + sRight) / 2;
+                  const cands = [
+                    { v: true, cx: sRight + 30, cy: midY }, { v: true, cx: sLeft - 30, cy: midY },
+                    { v: false, cx: midX, cy: sTop - 24 }, { v: false, cx: midX, cy: sBottom + 24 },
+                    { v: true, cx: sRight + 30, cy: sTop + pillW / 2 }, { v: true, cx: sRight + 30, cy: sBottom - pillW / 2 },
+                    { v: true, cx: sLeft - 30, cy: sTop + pillW / 2 }, { v: true, cx: sLeft - 30, cy: sBottom - pillW / 2 },
+                    { v: false, cx: sLeft + pillW / 2, cy: sTop - 24 }, { v: false, cx: sRight - pillW / 2, cy: sTop - 24 },
+                    { v: false, cx: sLeft + pillW / 2, cy: sBottom + 24 }, { v: false, cx: sRight - pillW / 2, cy: sBottom + 24 },
+                  ].map((c) => {
+                    const w = c.v ? pillH : pillW, h = c.v ? pillW : pillH;
+                    const cy = c.v ? Math.max(h / 2 + 4, Math.min(sMaxY - h / 2, c.cy)) : c.cy;
+                    const cx = c.v ? c.cx : Math.max(w / 2 + 4, Math.min(sMaxX - w / 2, c.cx));
+                    return { ...c, cx, cy, w, h };
+                  });
+                  const hits = (c) => {
+                    const x1 = c.cx - c.w / 2, x2 = c.cx + c.w / 2, y1 = c.cy - c.h / 2, y2 = c.cy + c.h / 2;
+                    let n = x1 < 4 || x2 > sMaxX || y1 < 4 || y2 > sMaxY ? 100 : 0;
+                    labelCircles.forEach(([ox, oy, r]) => {
+                      const [px, py] = toScr(ox, oy);
+                      const dx = Math.max(x1 - px, 0, px - x2), dy = Math.max(y1 - py, 0, py - y2);
+                      if (dx * dx + dy * dy < r * r) n += 1;
+                    });
+                    const boxHit = (a, b, c2, d) => a < x2 && c2 > x1 && b < y2 && d > y1;
+                    labelRects.forEach(([ax, ay, bx, by]) => {
+                      const q = [toScr(ax, ay), toScr(bx, by)];
+                      if (boxHit(Math.min(q[0][0], q[1][0]), Math.min(q[0][1], q[1][1]), Math.max(q[0][0], q[1][0]), Math.max(q[0][1], q[1][1]))) n += 1;
+                    });
+                    placedPills.forEach((r) => { if (boxHit(r[0], r[1], r[2], r[3])) n += 1; });
+                    return n;
+                  };
+                  let best = cands[0], bestN = Infinity;
+                  for (const c of cands) { const n = hits(c); if (n < bestN) { best = c; bestN = n; } if (n === 0) break; }
+                  placedPills.push([best.cx - best.w / 2, best.cy - best.h / 2, best.cx + best.w / 2, best.cy + best.h / 2]);
+                  const [pillCx, pillCy] = toFld(best.cx, best.cy);
                   const pillX = pillCx - pillW / 2;
                   const pillY = pillCy - pillH / 2;
+                  const pillRot = (halfMode ? halfRot : 0) - (best.v ? 90 : 0);
+                  const pillVisible = !halfMode || (sTop < sMaxY && sBottom > 0);
                   return (
                     <g key={z.id}>
                       <rect
@@ -1802,7 +1880,7 @@ export default function EIIEditor() {
                         );
                       })}
                       {/* Etiqueta tipo pastilla (como en el boceto), siempre horizontal aunque la vista esté girada. */}
-                      <g transform={halfMode ? `rotate(${halfRot} ${pillCx} ${pillCy})` : undefined} pointerEvents="none">
+                      <g transform={`rotate(${pillRot} ${pillCx} ${pillCy})`} pointerEvents="none" display={pillVisible ? undefined : "none"}>
                         <rect x={pillX} y={pillY} width={pillW} height={pillH} rx={13} fill="#0F172A" />
                         <text x={pillX + pillW / 2} y={pillCy + 4} textAnchor="middle" fill="#fff" fontSize="11.5" fontWeight="600" fontFamily="Inter, sans-serif">{labelText}</text>
                       </g>
@@ -1987,7 +2065,7 @@ export default function EIIEditor() {
                 {players.map((p) => (
                   <g key={p.id} style={passThru ? { pointerEvents: "none" } : undefined}>
                     <PlayerToken
-                      x={p.x} y={p.y} team={p.team} role={p.role} label={p.pos} jersey={tokenStyle === "jersey"} rot={halfMode ? halfRot : 0}
+                      x={p.x} y={p.y} team={p.team} role={p.role} label={p.pos} jersey={tokenStyle === "jersey"} scale={tokenScale} compact={compactTokens} rot={halfMode ? halfRot : 0}
                       onBodyDown={startMovePlayer(p.id)}
                       onRingDown={(e) => { e.stopPropagation(); toggleRolePlayer(p.id); }}
                       ringCursor={p.team === "comodin" ? "default" : "pointer"}
@@ -2003,7 +2081,7 @@ export default function EIIEditor() {
                 {goalkeepers.map((k) => (
                   <g key={k.id} style={passThru ? { pointerEvents: "none" } : undefined}>
                     <PlayerToken
-                      x={k.x} y={k.y} team="keeper" role={null} label="PT" jersey={tokenStyle === "jersey"} rot={halfMode ? halfRot : 0}
+                      x={k.x} y={k.y} team="keeper" role={null} label="PT" jersey={tokenStyle === "jersey"} scale={tokenScale} compact={compactTokens} rot={halfMode ? halfRot : 0}
                       onBodyDown={startMoveKeeper(k.id)}
                     />
                     <text x={k.x} y={k.y - 24} textAnchor="middle" fontSize="14" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); removeGoalkeeper(k.id); }} style={{ cursor: "pointer" }}>{isActive("keeper", k.id) ? "✕" : ""}</text>
