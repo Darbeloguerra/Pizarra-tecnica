@@ -48,7 +48,7 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
   const [classifying, setClassifying] = useState(null);
   const [moreF, setMoreF] = useState(false);
   const [cf, setCf] = useState({ fase: "", estrategia: "", objOf: [], objDef: [], contOf: [], contDef: [] });
-  const base = library.filter((t) => t.name.toLowerCase().includes(query.trim().toLowerCase()) && (!min || t.summary.maxTeamPlayers >= Number(min)) && (!max || t.summary.maxTeamPlayers <= Number(max)));
+  const base = library.filter((t) => (t.name + " " + (t.description || "")).toLowerCase().includes(query.trim().toLowerCase()) && (!min || t.summary.maxTeamPlayers >= Number(min)) && (!max || t.summary.maxTeamPlayers <= Number(max)));
   const nActive = CLASS_MULTI.reduce((n, f) => n + cf[f.key].length, 0);
   const byDemand = demand === "all" ? base : base.filter((t) => t.summary.demands.includes(demand));
   const tasks = byDemand.filter((t) => CLASS_SINGLE.every((f) => !cf[f.key] || t.classification?.[f.key] === cf[f.key]) && CLASS_MULTI.every((f) => cf[f.key].every((o) => (t.classification?.[f.key] || []).includes(o))));
@@ -83,7 +83,7 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: 12 }}>
           <label style={{ display: "flex", alignItems: "center", gap: 8, height: 40, padding: "0 12px", border: "1px solid #E2E4DE", borderRadius: 10, flex: "1 1 220px", boxSizing: "border-box" }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#566070" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
-            <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar por nombre" aria-label="Buscar tarea por nombre" style={{ border: 0, outline: 0, fontFamily: "inherit", fontSize: 14, width: "100%", background: "transparent", color: "#0F172A" }} />
+            <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar por nombre o descripción" aria-label="Buscar tarea por nombre" style={{ border: 0, outline: 0, fontFamily: "inherit", fontSize: 14, width: "100%", background: "transparent", color: "#0F172A" }} />
           </label>
             <label style={fl}>
               Tipo de tarea
@@ -155,6 +155,7 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
                     <span style={{ padding: "4px 10px", borderRadius: 999, fontWeight: 600, ...chipStyle(qd.chip) }}>{qd.label}</span>
                     <span style={{ color: "#566070", fontFamily: MONO }}>{p.size} m · {p.players} jug. · EII {p.eii}</span>
                   </div>
+                  {t.description && <p style={{ margin: 0, fontSize: 13, color: "#566070", lineHeight: 1.4, display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden", whiteSpace: "pre-wrap" }}>{t.description}</p>}
                   {classTags(t.classification).length > 0 && (
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
                       {classTags(t.classification).map((g) => <span key={g} style={{ padding: "2px 8px", borderRadius: 999, background: "#F3F4F1", color: "#566070", fontSize: 11 }}>{g}</span>)}
@@ -166,7 +167,7 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
                   <button type="button" aria-label="Renombrar" onClick={() => { if (renaming === t.id) { onRename(t.id, draft); setRenaming(null); } else { setRenaming(t.id); setDraft(t.name); } }} style={{ ...tl, width: 38, height: 38, padding: 0, justifyContent: "center" }}>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
                   </button>
-                  <button type="button" aria-label="Clasificar" title="Clasificar" onClick={() => setClassifying(t)} style={{ ...tl, width: 38, height: 38, padding: 0, justifyContent: "center" }}>
+                  <button type="button" aria-label="Editar descripción y clasificación" title="Descripción y clasificación" onClick={() => setClassifying(t)} style={{ ...tl, width: 38, height: 38, padding: 0, justifyContent: "center" }}>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 12l-8 8-9-9V3h8z" /><circle cx="7.5" cy="7.5" r="1" /></svg>
                   </button>
                   <button type="button" aria-label="Eliminar" onClick={() => setConfirm(t)} style={{ ...tl, width: 38, height: 38, padding: 0, justifyContent: "center", color: "#9F1239" }}>
@@ -178,7 +179,7 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
           })}
         </section>
       </main>
-      {classifying && <ClassifyDialog task={classifying} onClose={() => setClassifying(null)} onSave={async (id, c) => { if (await onClassify(id, c)) setClassifying(null); }} />}
+      {classifying && <ClassifyDialog task={classifying} onClose={() => setClassifying(null)} onSave={async (id, c, d) => { if (await onClassify(id, c, d)) setClassifying(null); }} />}
       {confirm && (
         <Modal title="Eliminar tarea" onClose={() => setConfirm(null)} width={380}>
           <span style={{ fontSize: 14, color: "#566070" }}>«{confirm.name}» se eliminará de la biblioteca compartida. No se puede deshacer.</span>
