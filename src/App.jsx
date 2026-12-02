@@ -26,6 +26,7 @@ import SketchDefs from "./components/pitch/SketchDefs.jsx";
 import { PITCH_BASE_SVG, PITCH_LINES_SVG } from "./components/pitch/sketchArt.js";
 import { ConeArt, PoleArt, BallArt, MiniGoalArt, BigGoalArt } from "./components/pitch/MaterialArt.jsx";
 import SketchShell from "./components/shell/SketchShell.jsx";
+import { cleanClass } from "./calc/classification.js";
 import LibraryPage from "./components/shell/LibraryPage.jsx";
 import { CloseTabDialog, NewTaskDialog, SaveDialog, TextDialog, PosDialog, SettingsDialog, PngDialog, GifDialog, RoleDialog } from "./components/shell/Dialogs.jsx";
 const migratePens = (arr) => (arr || []).map((q) => (q.type ? q : { id: q.id, type: "free", pts: q.pts, col: q.color }));
@@ -241,6 +242,10 @@ export default function EIIEditor() {
   const [playerPosDraft, setPlayerPosDraft] = useState("");
   const [markerDimDraft, setMarkerDimDraft] = useState({ w: "", h: "" });
   const [saveNameDraft, setSaveNameDraft] = useState("");
+  const [classDraft, setClassDraft] = useState(null);
+  useEffect(() => {
+    if (showSaveForm) setClassDraft((library.find((t) => t.id === loadedTaskId) || {}).classification || null);
+  }, [showSaveForm]); // eslint-disable-line react-hooks/exhaustive-deps
   const [libFilter, setLibFilter] = useState({ demand: "all", minPlayers: "", maxPlayers: "" });
   const [libBusy, setLibBusy] = useState(false);
   const [libError, setLibError] = useState(null);
@@ -1099,6 +1104,7 @@ export default function EIIEditor() {
           maxTeamPlayers,
           playerTotal: players.length,
         },
+        ...(cleanClass(classDraft) ? { classification: cleanClass(classDraft) } : {}),
         data: { zones, players, goalkeepers, balls, miniGoals, lines, markers, materials, texts, pens, frames: anim.exportFrames() },
       };
       const newLib = [task, ...fresh];
@@ -1109,6 +1115,7 @@ export default function EIIEditor() {
         setLoadedTaskId(task.id);
         setShowSaveForm(false);
         setSaveNameDraft("");
+        setClassDraft(null);
       }
     } finally {
       setLibBusy(false);
@@ -1136,6 +1143,7 @@ export default function EIIEditor() {
           ? {
               ...t,
               savedAt: Date.now(),
+              classification: cleanClass(classDraft),
               summary: {
                 zoneCount: zones.length,
                 dims: zones.map((z) => `${(z.w / SCALE).toFixed(1)}×${(z.h / SCALE).toFixed(1)}m`),
@@ -1329,6 +1337,18 @@ export default function EIIEditor() {
     const newLib = fresh.map((t) => (t.id === id ? { ...t, name } : t));
     const ok = await persistLibrary(newLib);
     if (ok) setLibrary(newLib);
+  };
+  const classifyTask = async (id, classification) => {
+    setLibError(null);
+    const fresh = await fetchFreshListOrNull("getTasks");
+    if (fresh === null) {
+      setLibError("No se pudo comprobar la biblioteca (sin conexión). No se ha cambiado nada: inténtalo de nuevo.");
+      return false;
+    }
+    const newLib = fresh.map((t) => { if (t.id !== id) return t; const { classification: _o, ...rest } = t; return classification ? { ...rest, classification } : rest; });
+    const ok = await persistLibrary(newLib);
+    if (ok) setLibrary(newLib);
+    return ok;
   };
   const filteredLibrary = library.filter((t) => {
     if (libFilter.demand !== "all" && !t.summary.demands.includes(libFilter.demand)) return false;
@@ -1743,7 +1763,7 @@ export default function EIIEditor() {
       <>
         <LibraryPage
           library={library} loaded={libraryLoaded} loadError={libraryLoadError} error={libError} thresholds={thresholds} initials={initials}
-          onRetry={reloadLibrary} onOpen={openTask} onRename={renameTask} onDelete={deleteTask}
+          onRetry={reloadLibrary} onOpen={openTask} onRename={renameTask} onClassify={classifyTask} onDelete={deleteTask}
           onBack={() => setShowLibrary(false)} onNew={() => { if (newTab()) setShowLibrary(false); }}
         />
         {showUserAdmin && <UserAdminModal {...auth} />}
@@ -1787,7 +1807,7 @@ export default function EIIEditor() {
         <NewTaskDialog loadedTask={loadedTask} onClose={() => setShowNewTask(false)} onSaveFirst={() => { setShowNewTask(false); setShowSaveForm(true); }} onNew={() => { reset(); setShowNewTask(false); say("Nueva tarea"); }} />
       )}
       {showSaveForm && (
-        <SaveDialog loadedTask={loadedTask} name={saveNameDraft} setName={setSaveNameDraft} busy={libBusy} error={libError} onSave={saveCurrentTask} onOverwrite={overwriteCurrentTask} onClose={() => setShowSaveForm(false)} />
+        <SaveDialog key={String(loadedTaskId)} classification={classDraft} setClassification={setClassDraft} loadedTask={loadedTask} name={saveNameDraft} setName={setSaveNameDraft} busy={libBusy} error={libError} onSave={saveCurrentTask} onOverwrite={overwriteCurrentTask} onClose={() => setShowSaveForm(false)} />
       )}
       {editingTextId !== null && (
         <TextDialog value={editTextDraft} setValue={setEditTextDraft} onOk={commitEditText} onClose={() => setEditingTextId(null)} />
