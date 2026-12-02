@@ -1650,10 +1650,10 @@ export default function EIIEditor() {
     dim: dz ? F1(dz.w / SCALE) + " × " + F1(dz.h / SCALE) + " m" : "—", n: inZ.length, name: NM[zkey], badge: BG[zkey], demand: DM[zkey],
     areaS: dS ? Math.round(dS.areaM2).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".") : "—", eiiS: dS && dS.eii !== null ? F1(dS.eii) : "–", major, side: dS ? F1(dS.minSide) : "—",
     ny: cnt("yellow"), nb: cnt("blue"), nc: cnt("comodin"), atk: dS ? dS.poseedores : 0, def: dS ? dS.defensores : 0,
-    rows: [...TEAMS.filter((t) => t.key === "yellow" || t.key === "blue" || cnt(t.key) > 0).map((t) => {
+    rows: [...TEAMS.filter((t) => cnt(t.key) > 0).map((t) => {
       const arr = inZ.filter((p) => p.team === t.key), a = arr.filter((p) => p.role === "poseedor").length, d = arr.length - a;
       return { key: t.key, name: t.label, color: t.color, n: arr.length, ...(d === 0 ? { t: "Ataque", st: "background:#DCFCE7;color:#166534" } : a === 0 ? { t: "Defensa", st: "background:#FEE2E2;color:#991B1B" } : { t: `Ataque ${a} · Defensa ${d}`, st: "background:#FEF3C7;color:#92400E" }) };
-    }), { key: "comodin", name: "Comodín", color: "#F8FAFC", n: cnt("comodin"), t: "Ataque", st: "background:#DCFCE7;color:#166534", light: true }],
+    }), ...(cnt("comodin") > 0 ? [{ key: "comodin", name: "Comodín", color: "#F8FAFC", n: cnt("comodin"), t: "Ataque", st: "background:#DCFCE7;color:#166534", light: true }] : [])],
     cell: { fz: cellOn("fz", "#5B21B6", "#EDE9FE") || "background:#EDE9FE;color:#5B21B6;font-weight:600", rc: cellOn("rc", "#047857", "#D1FAE5") || "background:#D1FAE5;color:#065F46;font-weight:600", rs: cellOn("rs", "#BE123C", "#FFE4E6") || "background:#FFE4E6;color:#9F1239;font-weight:600", vl: cellOn("vl", "#1D4ED8", "#DBEAFE") || "background:#DBEAFE;color:#1E40AF;font-weight:600" },
     k0: kk("rs", "#BE123C"), k1: kk("fz", "#334155"), k2: kk("vl", "#1D4ED8"),
     fmt: major ? major + " vs " + major : "—", dose: di < 0 ? "—" : DR[di][0] + (DR[di][0] > 1 ? " series" : " serie") + " × " + DR[di][1] + " rep · " + DR[di][2], rest: di < 0 ? "—" : DR[di][3],
