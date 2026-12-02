@@ -18,6 +18,7 @@ import UserAdminModal from "./components/UserAdminModal.jsx";
 import { encodeGif } from "./calc/gif.js";
 import { sceneAt, SEGMENT_MS } from "./calc/animation.js";
 import useAnimation from "./core/useAnimation.js";
+import DataCard, { CARD_W, cardHeight } from "./components/pitch/DataCard.jsx";
 import PlayerToken, { TOKEN_SCALE } from "./components/pitch/PlayerToken.jsx";
 import MarkerShape from "./components/pitch/MarkerShape.jsx";
 import SketchDefs from "./components/pitch/SketchDefs.jsx";
@@ -178,6 +179,44 @@ export default function EIIEditor() {
     setCompactTokensRaw(next);
     try { localStorage.setItem("pizarra.fichaCompacta", next ? "1" : "0"); } catch (err) {}
   };
+  // Etiqueta de datos flotante (visible, posición del centro en el campo y escala); se recuerda en este dispositivo.
+  const [dataCard, setDataCardRaw] = useState(() => {
+    try {
+      const d = JSON.parse(localStorage.getItem("pizarra.datacard") || "null");
+      if (d && Number.isFinite(d.x) && Number.isFinite(d.y) && Number.isFinite(d.k)) return { on: !!d.on, x: d.x, y: d.y, k: d.k };
+    } catch (err) { /* valores por defecto */ }
+    return { on: false, x: VB_W * 0.84, y: 150, k: 1 };
+  });
+  const setDataCard = (u) => setDataCardRaw((prev) => {
+    const n = typeof u === "function" ? u(prev) : u;
+    try { localStorage.setItem("pizarra.datacard", JSON.stringify(n)); } catch (err) { /* nada */ }
+    return n;
+  });
+  const [cardSel, setCardSel] = useState(false);
+  const cardDrag = useRef(null);
+  const cardGeo = useRef({});
+  useEffect(() => {
+    const mv = (e) => {
+      const d = cardDrag.current;
+      if (!d) return;
+      const pt = toSvgRef.current(e.clientX, e.clientY);
+      const g = cardGeo.current;
+      if (d.mode === "move") setDataCard((c) => ({ ...c, x: pt.x - d.dx, y: pt.y - d.dy }));
+      else setDataCard((c) => ({ ...c, k: Math.max(0.5, Math.min(3, Math.hypot(pt.x - g.cx, pt.y - g.cy) / g.half)) }));
+    };
+    const up = () => { cardDrag.current = null; };
+    const down = (e) => { if (!(e.target.closest && e.target.closest("[data-datacard]"))) setCardSel(false); };
+    window.addEventListener("pointermove", mv);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    window.addEventListener("pointerdown", down, true);
+    return () => {
+      window.removeEventListener("pointermove", mv);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      window.removeEventListener("pointerdown", down, true);
+    };
+  }, []);
   const [theme, setThemeRaw] = useState(() => {
     try { return localStorage.getItem("pizarra.tema") === "dark" ? "dark" : "light"; } catch (err) { return "light"; }
   });
@@ -309,6 +348,7 @@ export default function EIIEditor() {
         clone.setAttribute("width", w);
         clone.setAttribute("height", h);
         clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+        clone.querySelectorAll("[data-noexport]").forEach((n) => n.remove());
         const img = new Image();
         img.onload = () => { ctx.fillStyle = "#0b1220"; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h); resolve(ctx.getImageData(0, 0, w, h).data); };
         img.onerror = reject;
@@ -356,6 +396,7 @@ export default function EIIEditor() {
         clone.setAttribute("width", w);
         clone.setAttribute("height", h);
         clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+        clone.querySelectorAll("[data-noexport]").forEach((n) => n.remove());
         const img = new Image();
         img.onload = () => { const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d"); x.fillStyle = "#0b1220"; x.fillRect(0, 0, w, h); x.drawImage(img, 0, 0, w, h); resolve(c); };
         img.onerror = reject;
@@ -1303,6 +1344,7 @@ export default function EIIEditor() {
     clone.setAttribute("width", VB_W * scale);
     clone.setAttribute("height", VB_H * scale);
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+        clone.querySelectorAll("[data-noexport]").forEach((n) => n.remove());
     const svgString = new XMLSerializer().serializeToString(clone);
     const svgData = "data:image/svg+xml;charset=utf-8;base64," + btoa(unescape(encodeURIComponent(svgString)));
     const img = new Image();
@@ -1463,6 +1505,33 @@ export default function EIIEditor() {
     });
     tokenScale = !isFinite(minRatio) || minRatio >= 50 ? TOKEN_SCALE : minRatio <= 15 ? 0.62 : 0.62 + ((minRatio - 15) / 35) * (TOKEN_SCALE - 0.62);
   }
+  // Etiqueta de datos flotante: contenido en vivo (cambia al mover fichas y al reproducir la animación).
+  const CARD_LIGHT = { resistencia: "#FDA4AF", fuerza: "#C4B5FD", velocidad: "#93C5FD", recuperatorio: "#6EE7B7" };
+  const fmtM = (n) => String(+(n / SCALE).toFixed(1)).replace(".", ",");
+  const cardBlocks = zones.slice(0, 3).map((z, i) => {
+    const st = computeStats(z, players, thresholds);
+    const q = st.quadrant;
+    const eiiS = st.eii !== null ? String(Math.round(st.eii)) : "–";
+    const roles = st.poseedores || st.defensores ? ` · ${st.poseedores}P/${st.defensores}D` : "";
+    return {
+      title: zones.length > 1 ? `Zona ${i + 1}` : "Zona", dims: `${fmtM(z.w)}×${fmtM(z.h)} m`, eii: eiiS, eiiW: eiiS.length * 15 + 6,
+      color: (q && QUADRANT_COLOR[q]) || "#334155", light: (q && CARD_LIGHT[q]) || "#CBD5E1",
+      demand: q ? QUADRANT_LABEL[q] : "Sin jugadores", line: `${Math.round(st.areaM2)} m² · ${st.inside.length} jug.${roles}`,
+    };
+  });
+  const cardHead = anim.frames.length > 1 ? `FOTOGRAMA ${anim.cur + 1}/${anim.frames.length}` : null;
+  const cardH = cardHeight(cardBlocks, !!cardHead);
+  // Centro visible: en ½ campo se mantiene dentro de la mitad que se ve.
+  const cardLo = halfMode ? (halfSide === "l" ? 0 : VB_W / 2) : 0, cardHi = halfMode ? (halfSide === "l" ? VB_W / 2 : VB_W) : VB_W;
+  const cardC = { x: Math.max(cardLo + 70, Math.min(cardHi - 70, dataCard.x)), y: Math.max(60, Math.min(VB_H - 60, dataCard.y)) };
+  cardGeo.current = { cx: cardC.x, cy: cardC.y, half: Math.hypot(CARD_W / 2, cardH / 2) };
+  const onCardDown = (mode) => (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const pt = toSvgPoint(e.clientX, e.clientY);
+    cardDrag.current = { mode, dx: pt.x - cardGeo.current.cx, dy: pt.y - cardGeo.current.cy };
+    setCardSel(true);
+  };
   // Obstáculos para colocar las etiquetas de zona donde no molesten (coordenadas del campo): círculos [x, y, r] y rectángulos [x1, y1, x2, y2].
   const tokR = 20.8 * tokenScale + 4;
   const labelCircles = [
@@ -1477,6 +1546,7 @@ export default function EIIEditor() {
     [0, VB_H / 2 - 50, 36, VB_H / 2 + 50],
     [VB_W - 36, VB_H / 2 - 50, VB_W, VB_H / 2 + 50],
     ...markers.map((m) => [m.x, m.y, m.x + m.w, m.y + m.h]),
+    ...(dataCard.on ? [[cardC.x - ((halfMode ? cardH : CARD_W) / 2) * dataCard.k - 6, cardC.y - ((halfMode ? CARD_W : cardH) / 2) * dataCard.k - 6, cardC.x + ((halfMode ? cardH : CARD_W) / 2) * dataCard.k + 6, cardC.y + ((halfMode ? CARD_W : cardH) / 2) * dataCard.k + 6]] : []),
   ];
   const placedPills = [];
   const sOn = "background:#101828;color:#fff;border-color:#101828;";
@@ -1650,6 +1720,7 @@ export default function EIIEditor() {
       pickAtk: () => setSkRole("poseedor"), pickDef: () => { if (!skComodin) setSkRole("defensor"); },
       place: () => { if (skPos === "PT" && !skComodin) addGoalkeeper(); else addPlayer(SK_TEAM[skTeam], skComodin ? "" : skPos, skComodin ? "poseedor" : skRole); say("Ficha colocada en el campo"); },
     },
+    dc: { on: dataCard.on, toggle: () => { setDataCard((c) => ({ ...c, on: !c.on })); setCardSel(false); }, style: dataCard.on ? "background:#101828;color:#fff;border-color:#101828" : "" },
     ficha: { pickC: () => setTokenStyle("circle"), pickS: () => setTokenStyle("jersey"), cStyle: tokenStyle === "circle" ? sOn : sOff, sStyle: tokenStyle === "jersey" ? sOn : sOff,
       size: tokenSize, setSize: setTokenSize, compact: compactTokens, toggleCompact, on: sOn, off: sOff },
     mat: { cone: () => addMaterial("cone"), pica: () => addMaterial("pole"), balon: addBall, mini: addMiniGoal, porteria: () => addMaterial("biggoal") },
@@ -2104,6 +2175,12 @@ export default function EIIEditor() {
                     )}
                   </g>
                 ))}
+                {dataCard.on && (
+                  <DataCard
+                    blocks={cardBlocks} head={cardHead} x={cardC.x} y={cardC.y} k={dataCard.k} rot={halfMode ? halfRot : 0} selected={cardSel}
+                    onBodyDown={onCardDown("move")} onResizeDown={onCardDown("resize")} onClose={() => { setDataCard((c) => ({ ...c, on: false })); setCardSel(false); }}
+                  />
+                )}
               </g>
             </svg>
             {penMsg && (
