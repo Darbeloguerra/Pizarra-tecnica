@@ -30,7 +30,7 @@ export function Modal({ title, onClose, children, width = 420, dismissable = tru
   );
 }
 
-export function SaveDialog({ loadedTask, name, setName, classification, setClassification, busy, error, onSave, onOverwrite, onClose }) {
+export function SaveDialog({ loadedTask, name, setName, classification, setClassification, description, setDescription, busy, error, onSave, onOverwrite, onClose }) {
   const [miss, setMiss] = useState(false);
   const guard = (fn) => () => { if (!classComplete(classification)) { setMiss(true); return; } setMiss(false); fn(); };
   return (
@@ -44,6 +44,10 @@ export function SaveDialog({ loadedTask, name, setName, classification, setClass
       <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13, color: "#566070" }}>
         {loadedTask ? "O guardar como nueva" : "Nombre de la tarea"}
         <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") guard(onSave)(); }} placeholder={`Tarea ${new Date().toLocaleDateString("es-ES")}`} style={input} />
+      </label>
+      <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, color: "#566070" }}>
+        Descripción (opcional)
+        <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="Objetivo, normas, variantes…" style={{ ...input, height: "auto", padding: 12, resize: "vertical", lineHeight: 1.4 }} />
       </label>
       <ClassificationFields value={classification} onChange={setClassification} />
       {miss && <span style={{ fontSize: 12, color: "#9F1239" }}>Elige la fase del juego y la estrategia didáctica para guardar.</span>}
@@ -187,14 +191,19 @@ export function RoleDialog({ next, teamLabel, onApply }) {
 
 export function ClassifyDialog({ task, onSave, onClose }) {
   const [c, setC] = useState(task.classification || null);
+  const [d, setD] = useState(task.description || "");
   const [miss, setMiss] = useState(false);
   return (
-    <Modal title={`Clasificar «${task.name}»`} onClose={onClose} width={520}>
+    <Modal title={`Editar «${task.name}»`} onClose={onClose} width={520}>
+      <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, color: "#566070" }}>
+        Descripción (opcional)
+        <textarea value={d} onChange={(e) => setD(e.target.value)} rows={3} placeholder="Objetivo, normas, variantes…" style={{ ...input, height: "auto", padding: 12, resize: "vertical", lineHeight: 1.4 }} />
+      </label>
       <ClassificationFields value={c} onChange={setC} />
       {miss && <span style={{ fontSize: 12, color: "#9F1239" }}>Elige la fase del juego y la estrategia didáctica.</span>}
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
         <button type="button" onClick={onClose} style={btn}>Cancelar</button>
-        <button type="button" onClick={() => { if (!classComplete(c)) { setMiss(true); return; } onSave(task.id, cleanClass(c)); }} style={btnMain}>Guardar clasificación</button>
+        <button type="button" onClick={() => { if (!classComplete(c)) { setMiss(true); return; } onSave(task.id, cleanClass(c), d.trim()); }} style={btnMain}>Guardar cambios</button>
       </div>
     </Modal>
   );
