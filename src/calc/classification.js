@@ -1,16 +1,16 @@
 // Clasificación opcional de tareas. Para cambiar las opciones basta con editar estas listas.
 export const CLASS_SINGLE = [
-  { key: "orientada", label: "Orientada a", options: ["Ataque", "Defensa", "Transición ataque-defensa", "Transición defensa-ataque", "Balón parado", "Portero"] },
-  { key: "fase", label: "Fase del juego", options: ["Iniciación / Salida de balón", "Construcción", "Creación", "Finalización", "Pérdida / Presión tras pérdida", "Repliegue", "Defensa organizada", "Recuperación"] },
-  { key: "estrategia", label: "Estrategia didáctica", options: ["Global", "Analítica", "Mixta", "Situación de juego reducido", "Juego posicional", "Rondo", "Ejercicio sin oposición", "Ejercicio con oposición"] },
+  { key: "fase", label: "Fase del juego", options: ["Ofensivas", "Defensivas", "Ofensivas/Defensivas"] },
+  { key: "estrategia", label: "Estrategia didáctica", options: ["Rondo", "Posesión", "Conservación", "Transición", "Partido condicionado", "Finalización", "Tecnificación", "ABP"] },
 ];
 export const CLASS_MULTI = [
-  { key: "objOf", label: "Objetivos ofensivos", options: ["Conservar el balón", "Progresar hacia la portería rival", "Crear ocasiones", "Finalizar", "Mantener la posesión", "Superar líneas", "Cambiar de orientación"] },
-  { key: "objDef", label: "Objetivos defensivos", options: ["Recuperar el balón", "Impedir la progresión", "Proteger la portería", "Evitar el último pase", "Presionar al portador", "Recuperar tras pérdida"] },
-  { key: "contOf", label: "Contenidos ofensivos", options: ["Pase y control", "Conducción", "Desmarque", "Apoyos", "Amplitud y profundidad", "Superioridad numérica", "Juego entre líneas", "Movilidad", "Remate", "Centro"] },
-  { key: "contDef", label: "Contenidos defensivos", options: ["Marcaje", "Presión", "Cobertura", "Basculación", "Temporización", "Duelo 1x1", "Ayudas permanentes", "Entrada / anticipación", "Distancia entre líneas"] },
+  { key: "objOf", label: "Objetivos ofensivos", options: ["Iniciación", "Progresión", "Finalización", "Transición"] },
+  { key: "objDef", label: "Objetivos defensivos", options: ["Bloque alto", "Bloque medio", "Bloque bajo", "Repliegue", "Presión"] },
+  { key: "contOf", label: "Contenidos ofensivos", options: ["Apoyos", "Desmarques de apoyo", "Desmarques de ruptura", "Espacios libres", "Velocidad de juego", "Cambios de orientación", "Superioridad numérica", "Cambio de ritmo", "Vigilancias ofensivas", "Remates"] },
+  { key: "contDef", label: "Contenidos defensivos", options: ["Presión tras pérdida", "Coberturas", "Basculaciones", "Vigilancias defensivas", "Saltos de línea", "Distancia entre líneas"] },
 ];
-export const emptyClass = () => ({ orientada: "", fase: "", estrategia: "", objOf: [], objDef: [], contOf: [], contDef: [] });
+export const classComplete = (c) => CLASS_SINGLE.every((f) => !!(c && c[f.key]));
+export const emptyClass = () => ({ fase: "", estrategia: "", objOf: [], objDef: [], contOf: [], contDef: [] });
 export const normClass = (c) => ({ ...emptyClass(), ...(c || {}) });
 // Devuelve solo los campos rellenados (o undefined si no hay ninguno).
 export const cleanClass = (c) => {
