@@ -1950,6 +1950,18 @@ export default function EIIEditor() {
                         onPointerDown={drawTool || drawing ? undefined : startMoveZone(z)}
                         style={{ cursor: drawTool ? "crosshair" : drawing ? "crosshair" : "move" }}
                       />
+                      {isSel && !drawing && (
+                        // Cruz de centro: solo en la zona seleccionada, como ayuda de diseño (no sale en PNG ni GIF).
+                        <g data-noexport="1" pointerEvents="none">
+                          {[[z.x, z.y + z.h / 2, z.x + z.w, z.y + z.h / 2], [z.x + z.w / 2, z.y, z.x + z.w / 2, z.y + z.h]].map((l, i) => (
+                            <g key={i}>
+                              <line x1={l[0]} y1={l[1]} x2={l[2]} y2={l[3]} stroke="#0f172a" strokeOpacity={0.45} strokeWidth={3.2} />
+                              <line x1={l[0]} y1={l[1]} x2={l[2]} y2={l[3]} stroke="#fff" strokeOpacity={0.9} strokeWidth={1.4} strokeDasharray="6 5" />
+                            </g>
+                          ))}
+                          <circle cx={z.x + z.w / 2} cy={z.y + z.h / 2} r={4.5} fill="#fff" stroke="#0f172a" strokeOpacity={0.6} strokeWidth={1.5} />
+                        </g>
+                      )}
                       {isSel && !drawing && !drawTool && ["nw", "n", "ne", "e", "se", "s", "sw", "w"].map((c) => {
                         const cx = c.includes("w") ? z.x : c.includes("e") ? z.x + z.w : z.x + z.w / 2;
                         const cy = c.includes("n") ? z.y : c.includes("s") ? z.y + z.h : z.y + z.h / 2;
