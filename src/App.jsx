@@ -15,7 +15,7 @@ import { apiGetWithRetry, fetchFreshListOrNull } from "./core/api.js";
 import useAuth from "./core/useAuth.js";
 import AuthGate from "./screens/AuthGate.jsx";
 import UserAdminModal from "./components/UserAdminModal.jsx";
-import { encodeGif } from "./calc/gif.js";
+import { buildPalette, makeIndexer, encodeGifIndexed } from "./calc/gif.js";
 import { sceneAt, SEGMENT_MS } from "./calc/animation.js";
 import useAnimation from "./core/useAnimation.js";
 import ActBtn from "./components/pitch/ActBtn.jsx";
@@ -358,7 +358,7 @@ export default function EIIEditor() {
     setActiveObj(null);
     try {
       const vb = svgEl.viewBox.baseVal;
-      const w = Math.round((vb.width * 0.5) / 2) * 2, h = Math.round((vb.height * 0.5) / 2) * 2;
+      const w = Math.round(vb.width / 2) * 2, h = Math.round(vb.height / 2) * 2;
       const canvas = document.createElement("canvas");
       canvas.width = w; canvas.height = h;
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -375,20 +375,25 @@ export default function EIIEditor() {
         img.src = "data:image/svg+xml;charset=utf-8;base64," + btoa(unescape(encodeURIComponent(new XMLSerializer().serializeToString(clone))));
       });
       const total = SEGMENT_MS * (frames.length - 1);
+      const STEP = 70;
       const times = [];
-      for (let t = 0; t < total; t += 100) times.push(t);
+      for (let t = 0; t < total; t += STEP) times.push(t);
       times.push(total);
+      const shot = async (t) => { applyScene(sceneAt(frames, t, 1).scene); await nextPaint(); return capture(); };
+      // La paleta global se calcula con el primer y el último fotograma (mismos colores, sin parpadeo entre fotogramas).
+      const firstImg = await shot(times[0]);
+      const first = new Uint8ClampedArray(firstImg);
+      const lastImg = await shot(times[times.length - 1]);
+      const palette = buildPalette([first, lastImg]);
+      const idx = makeIndexer(palette);
       const out = [];
       for (let i = 0; i < times.length; i++) {
-        const { scene } = sceneAt(frames, times[i], 1);
-        applyScene(scene);
-        await nextPaint();
-        const data = await capture();
-        out.push({ rgba: data, delayCs: i === 0 ? 40 : i === times.length - 1 ? 100 : 10 });
+        const data = i === 0 ? first : i === times.length - 1 ? lastImg : await shot(times[i]);
+        out.push({ indices: idx(data), delayCs: i === 0 ? 40 : i === times.length - 1 ? 100 : 7 });
         setGifExport({ progress: (i + 1) / times.length });
       }
       applyScene(frames[anim.cur] || frames[0]);
-      const bytes = encodeGif(out, w, h);
+      const bytes = encodeGifIndexed(out, palette, w, h);
       const blob = new Blob([bytes], { type: "image/gif" });
       setGifExport({ url: URL.createObjectURL(blob), size: bytes.length });
     } catch (err) {
