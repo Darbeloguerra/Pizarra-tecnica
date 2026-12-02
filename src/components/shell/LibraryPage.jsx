@@ -45,8 +45,10 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
   const [draft, setDraft] = useState("");
   const [confirm, setConfirm] = useState(null);
   const [classifying, setClassifying] = useState(null);
+  const [moreF, setMoreF] = useState(false);
   const [cf, setCf] = useState({ fase: "", estrategia: "", objOf: "", objDef: "", contOf: "", contDef: "" });
   const base = library.filter((t) => t.name.toLowerCase().includes(query.trim().toLowerCase()) && (!min || t.summary.maxTeamPlayers >= Number(min)) && (!max || t.summary.maxTeamPlayers <= Number(max)));
+  const nActive = CLASS_MULTI.filter((f) => cf[f.key]).length;
   const byDemand = demand === "all" ? base : base.filter((t) => t.summary.demands.includes(demand));
   const tasks = byDemand.filter((t) => CLASS_SINGLE.every((f) => !cf[f.key] || t.classification?.[f.key] === cf[f.key]) && CLASS_MULTI.every((f) => !cf[f.key] || (t.classification?.[f.key] || []).includes(cf[f.key])));
   const keys = ["all", "fuerza", "resistencia", "velocidad", "recuperatorio"];
@@ -76,42 +78,53 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
           </button>
         </div>
         {error && <div style={{ padding: "10px 14px", borderRadius: 10, background: "#FFE4E6", color: "#9F1239", fontSize: 13 }}>{error}</div>}
-        <section aria-label="Filtros" style={{ background: "#fff", border: "1px solid #E2E4DE", borderRadius: 16, padding: 12, display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: 12 }}>
-          <label style={{ display: "flex", alignItems: "center", gap: 8, height: 40, padding: "0 12px", border: "1px solid #E2E4DE", borderRadius: 10, flex: "1 1 220px", maxWidth: 300, boxSizing: "border-box" }}>
+        <section aria-label="Filtros" style={{ background: "#fff", border: "1px solid #E2E4DE", borderRadius: 16, padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: 12 }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, height: 40, padding: "0 12px", border: "1px solid #E2E4DE", borderRadius: 10, flex: "1 1 220px", boxSizing: "border-box" }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#566070" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
             <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar por nombre" aria-label="Buscar tarea por nombre" style={{ border: 0, outline: 0, fontFamily: "inherit", fontSize: 14, width: "100%", background: "transparent", color: "#0F172A" }} />
           </label>
-          <label style={fl}>
-            Tipo de tarea
-            <select value={demand} onChange={(e) => setDemand(e.target.value)} style={sl}>
-              <option value="all">Todas</option>
-              {keys.filter((k) => k !== "all").map((k) => <option key={k} value={k}>{Q[k].label}</option>)}
-            </select>
-          </label>
-          {CLASS_SINGLE.map((f) => (
-            <label key={f.key} style={fl}>
-              {f.label}
-              <select value={cf[f.key]} onChange={(e) => setCf({ ...cf, [f.key]: e.target.value })} style={sl}>
-                <option value="">Todas</option>
-                {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
+            <label style={fl}>
+              Tipo de tarea
+              <select value={demand} onChange={(e) => setDemand(e.target.value)} style={sl}>
+                <option value="all">Todas</option>
+                {keys.filter((k) => k !== "all").map((k) => <option key={k} value={k}>{Q[k].label}</option>)}
               </select>
             </label>
-          ))}
-          {CLASS_MULTI.map((f) => (
-            <label key={f.key} style={fl}>
-              {f.label}
-              <select value={cf[f.key]} onChange={(e) => setCf({ ...cf, [f.key]: e.target.value })} style={sl}>
-                <option value="">Todos</option>
-                {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
-              </select>
-            </label>
-          ))}
-          <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#566070" }}>
-            Jugadores por equipo
-            <input type="number" value={min} onChange={(e) => setMin(e.target.value)} placeholder="mín" aria-label="Mínimo de jugadores" style={numIn} />
-            <span aria-hidden="true">–</span>
-            <input type="number" value={max} onChange={(e) => setMax(e.target.value)} placeholder="máx" aria-label="Máximo de jugadores" style={numIn} />
+            {CLASS_SINGLE.map((f) => (
+              <label key={f.key} style={fl}>
+                {f.label}
+                <select value={cf[f.key]} onChange={(e) => setCf({ ...cf, [f.key]: e.target.value })} style={sl}>
+                  <option value="">Todas</option>
+                  {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              </label>
+            ))}
+            <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#566070", height: 40 }}>
+              Jugadores por equipo
+              <input type="number" value={min} onChange={(e) => setMin(e.target.value)} placeholder="mín" aria-label="Mínimo de jugadores" style={numIn} />
+              <span aria-hidden="true">–</span>
+              <input type="number" value={max} onChange={(e) => setMax(e.target.value)} placeholder="máx" aria-label="Máximo de jugadores" style={numIn} />
+            </div>
           </div>
+          <div>
+            <button type="button" aria-expanded={moreF} onClick={() => setMoreF(!moreF)} style={{ ...tl, height: 38 }}>
+              Filtros adicionales{nActive ? ` (${nActive})` : ""} <span style={{ color: "#566070" }}>{moreF ? "▲" : "▼"}</span>
+            </button>
+          </div>
+          {moreF && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))", gap: 12, paddingTop: 4, borderTop: "1px solid #E2E4DE" }}>
+              {CLASS_MULTI.map((f) => (
+                <label key={f.key} style={{ ...fl, paddingTop: 8 }}>
+                  {f.label}
+                  <select value={cf[f.key]} onChange={(e) => setCf({ ...cf, [f.key]: e.target.value })} style={{ ...sl, width: "100%", minWidth: 0 }}>
+                    <option value="">Todos</option>
+                    {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
+                  </select>
+                </label>
+              ))}
+            </div>
+          )}
         </section>
         {!loaded && !loadError && <p style={{ textAlign: "center", color: "#566070", fontSize: 14 }}>Cargando biblioteca…</p>}
         {loadError && (
