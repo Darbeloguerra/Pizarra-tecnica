@@ -1,3 +1,6 @@
+import { useState } from "react";
+import ClassificationFields from "./ClassificationFields.jsx";
+import { cleanClass } from "../../calc/classification.js";
 // Diálogos con el estilo claro del boceto (tarjeta blanca, borde #E2E4DE, acento #0B6B45).
 const F = "Inter, system-ui, sans-serif";
 const btn = { height: 40, padding: "0 16px", border: "1px solid #E2E4DE", borderRadius: 10, background: "#fff", color: "#0F172A", fontSize: 13, fontWeight: 500, fontFamily: F, cursor: "pointer", boxSizing: "border-box" };
@@ -27,7 +30,9 @@ export function Modal({ title, onClose, children, width = 420, dismissable = tru
   );
 }
 
-export function SaveDialog({ loadedTask, name, setName, busy, error, onSave, onOverwrite, onClose }) {
+export function SaveDialog({ loadedTask, name, setName, classification, setClassification, busy, error, onSave, onOverwrite, onClose }) {
+  const [openCls0, setOpenCls] = useState(null);
+  const openCls = openCls0 ?? !!cleanClass(classification);
   return (
     <Modal title="Guardar tarea" onClose={onClose}>
       {loadedTask && (
@@ -40,6 +45,12 @@ export function SaveDialog({ loadedTask, name, setName, busy, error, onSave, onO
         {loadedTask ? "O guardar como nueva" : "Nombre de la tarea"}
         <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") onSave(); }} placeholder={`Tarea ${new Date().toLocaleDateString("es-ES")}`} style={input} />
       </label>
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <button type="button" onClick={() => setOpenCls(!openCls)} style={{ ...btn, justifyContent: "space-between", display: "flex", alignItems: "center", width: "100%" }}>
+          <span>Clasificación (opcional){cleanClass(classification) ? " ✓" : ""}</span><span>{openCls ? "▲" : "▼"}</span>
+        </button>
+        {openCls && <ClassificationFields value={classification} onChange={setClassification} />}
+      </div>
       {error && <span style={{ fontSize: 12, color: "#9F1239" }}>{error}</span>}
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
         <button type="button" onClick={onClose} style={btn}>Cancelar</button>
@@ -174,6 +185,19 @@ export function RoleDialog({ next, teamLabel, onApply }) {
       <button type="button" onClick={() => onApply("one")} style={btnMain}>Solo este jugador</button>
       <button type="button" onClick={() => onApply("team")} style={btnDark}>Todo el equipo {teamLabel}</button>
       <button type="button" onClick={() => onApply(null)} style={btn}>Cancelar</button>
+    </Modal>
+  );
+}
+
+export function ClassifyDialog({ task, onSave, onClose }) {
+  const [c, setC] = useState(task.classification || null);
+  return (
+    <Modal title={`Clasificar «${task.name}»`} onClose={onClose} width={520}>
+      <ClassificationFields value={c} onChange={setC} />
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+        <button type="button" onClick={onClose} style={btn}>Cancelar</button>
+        <button type="button" onClick={() => onSave(task.id, cleanClass(c))} style={btnMain}>Guardar clasificación</button>
+      </div>
     </Modal>
   );
 }
