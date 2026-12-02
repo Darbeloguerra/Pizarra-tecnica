@@ -18,6 +18,7 @@ import UserAdminModal from "./components/UserAdminModal.jsx";
 import { encodeGif } from "./calc/gif.js";
 import { sceneAt, SEGMENT_MS } from "./calc/animation.js";
 import useAnimation from "./core/useAnimation.js";
+import ActBtn from "./components/pitch/ActBtn.jsx";
 import DataCard, { CARD_W, cardHeight } from "./components/pitch/DataCard.jsx";
 import PlayerToken, { TOKEN_SCALE } from "./components/pitch/PlayerToken.jsx";
 import MarkerShape from "./components/pitch/MarkerShape.jsx";
@@ -2030,8 +2031,8 @@ export default function EIIEditor() {
                       )}
                       {isActive("marker", m.id) && !drawTool && (
                         <>
-                          <text x={m.x + m.w - 20} y={m.y + 14} textAnchor="end" fill="#f1f5f9" fontSize="14" onPointerDown={(e) => { e.stopPropagation(); rotateMarker(m.id); }} style={{ cursor: "pointer" }}>⟳</text>
-                          <text x={m.x + m.w - 4} y={m.y + 14} textAnchor="end" fill="#f1f5f9" fontSize="13" onPointerDown={(e) => { e.stopPropagation(); removeMarker(m.id); }} style={{ cursor: "pointer" }}>✕</text>
+                          <ActBtn x={m.x + m.w - 46} y={m.y + 18} icon="cw" title="Girar" onDown={() => rotateMarker(m.id)} />
+                          <ActBtn x={m.x + m.w - 16} y={m.y + 18} icon="del" title="Eliminar" onDown={() => removeMarker(m.id)} />
                         </>
                       )}
                     </g>
@@ -2083,12 +2084,9 @@ export default function EIIEditor() {
                           {/* Tiradores en los extremos: arrastrar cualquiera de los dos amplía/recorta o reorienta la línea o flecha */}
                           <circle cx={l.x1} cy={l.y1} r={8} fill="#0f172a" fillOpacity={0.9} stroke={color} strokeWidth={1.4} onPointerDown={startResizeLineEnd(l.id, 1)} style={{ cursor: "crosshair" }} />
                           <circle cx={l.x2} cy={l.y2} r={8} fill="#0f172a" fillOpacity={0.9} stroke={color} strokeWidth={1.4} onPointerDown={startResizeLineEnd(l.id, 2)} style={{ cursor: "crosshair" }} />
-                          <circle cx={midX - 40} cy={midY} r={9} fill="#0f172a" fillOpacity={0.85} stroke={color} strokeWidth={1.2} onPointerDown={(e) => { e.stopPropagation(); rotateLine(l.id); }} style={{ cursor: "pointer" }} />
-                          <text x={midX - 40} y={midY + 3.5} textAnchor="middle" fontSize="10" fill="#f1f5f9" pointerEvents="none">⟲</text>
-                          <circle cx={midX - 20} cy={midY} r={9} fill="#0f172a" fillOpacity={0.85} stroke={color} strokeWidth={1.2} onPointerDown={(e) => { e.stopPropagation(); flipLine(l.id); }} style={{ cursor: "pointer" }} />
-                          <text x={midX - 20} y={midY + 3.5} textAnchor="middle" fontSize="10" fill="#f1f5f9" pointerEvents="none">⟳</text>
-                          <circle cx={midX} cy={midY} r={9} fill="#0f172a" fillOpacity={0.85} stroke={color} strokeWidth={1.2} onPointerDown={(e) => { e.stopPropagation(); removeLine(l.id); }} style={{ cursor: "pointer" }} />
-                          <text x={midX} y={midY + 3.5} textAnchor="middle" fontSize="10" fill="#f1f5f9" pointerEvents="none">✕</text>
+                          <ActBtn x={midX - 32} y={midY} icon="ccw" title="Girar" onDown={() => rotateLine(l.id)} />
+                          <ActBtn x={midX} y={midY} icon="cw" title="Invertir" onDown={() => flipLine(l.id)} />
+                          <ActBtn x={midX + 32} y={midY} icon="del" title="Eliminar" onDown={() => removeLine(l.id)} />
                         </>
                       )}
                     </g>
@@ -2122,16 +2120,8 @@ export default function EIIEditor() {
                     {m.type === "biggoal" && <BigGoalArt x={m.x} y={m.y} rotation={m.rotation || 0} />}
                     {isActive("material", m.id) && (
                       <>
-                        <text
-                          x={m.x - (m.type === "biggoal" ? 12 : 0)} y={m.y - (m.type === "biggoal" ? 22 : 18)}
-                          textAnchor="middle" fontSize="12" fill="#94a3b8"
-                          onPointerDown={(e) => { e.stopPropagation(); removeMaterial(m.id); }} style={{ cursor: "pointer" }}
-                        >✕</text>
-                        <text
-                          x={m.x + (m.type === "biggoal" ? 12 : 10)} y={m.y - (m.type === "biggoal" ? 22 : 18)}
-                          textAnchor="middle" fontSize="14" fill="#94a3b8"
-                          onPointerDown={(e) => { e.stopPropagation(); rotateMaterial(m.id); }} style={{ cursor: "pointer" }}
-                        >⟳</text>
+                        <ActBtn x={m.x - 17} y={m.y - (m.type === "biggoal" ? 40 : 34)} icon="del" title="Eliminar" onDown={() => removeMaterial(m.id)} />
+                        <ActBtn x={m.x + 17} y={m.y - (m.type === "biggoal" ? 40 : 34)} icon="cw" title="Girar" onDown={() => rotateMaterial(m.id)} />
                       </>
                     )}
                   </g>
@@ -2141,8 +2131,8 @@ export default function EIIEditor() {
                     <MiniGoalArt x={g.x} y={g.y} rotation={g.rotation || 0} />
                     {isActive("goal", g.id) && (
                       <>
-                        <text x={g.x - 10} y={g.y - 14} textAnchor="middle" fontSize="13" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); removeMiniGoal(g.id); }} style={{ cursor: "pointer" }}>✕</text>
-                        <text x={g.x + 10} y={g.y - 14} textAnchor="middle" fontSize="14" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); rotateMiniGoal(g.id); }} style={{ cursor: "pointer" }}>⟳</text>
+                        <ActBtn x={g.x - 17} y={g.y - 28} icon="del" title="Eliminar" onDown={() => removeMiniGoal(g.id)} />
+                        <ActBtn x={g.x + 17} y={g.y - 28} icon="cw" title="Girar" onDown={() => rotateMiniGoal(g.id)} />
                       </>
                     )}
                   </g>
@@ -2151,7 +2141,7 @@ export default function EIIEditor() {
                   <g key={b.id} onPointerDown={startMoveBall(b.id)} style={{ cursor: passThru ? "inherit" : "grab", pointerEvents: passThru ? "none" : undefined }}>
                     <BallArt x={b.x} y={b.y} />
                     {isActive("ball", b.id) && (
-                      <text x={b.x} y={b.y - 12} textAnchor="middle" fontSize="12" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); removeBall(b.id); }} style={{ cursor: "pointer" }}>✕</text>
+                      <ActBtn x={b.x} y={b.y - 28} icon="del" title="Eliminar" onDown={() => removeBall(b.id)} />
                     )}
                   </g>
                 ))}
@@ -2165,8 +2155,8 @@ export default function EIIEditor() {
                     />
                     {isActive("player", p.id) && (
                       <>
-                        <text x={p.x - 8} y={p.y - 24} textAnchor="middle" fontSize="12" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); startEditPlayerPos(p); }} style={{ cursor: "pointer" }}>✎</text>
-                        <text x={p.x + 8} y={p.y - 24} textAnchor="middle" fontSize="14" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); removePlayer(p.id); }} style={{ cursor: "pointer" }}>✕</text>
+                        <ActBtn x={p.x - 17} y={p.y - 38} icon="edit" title="Posición" onDown={() => startEditPlayerPos(p)} />
+                        <ActBtn x={p.x + 17} y={p.y - 38} icon="del" title="Eliminar" onDown={() => removePlayer(p.id)} />
                       </>
                     )}
                   </g>
@@ -2177,7 +2167,7 @@ export default function EIIEditor() {
                       x={k.x} y={k.y} team="keeper" role={null} label="PT" jersey={tokenStyle === "jersey"} scale={tokenScale} compact={compactTokens} rot={halfMode ? halfRot : 0}
                       onBodyDown={startMoveKeeper(k.id)}
                     />
-                    <text x={k.x} y={k.y - 24} textAnchor="middle" fontSize="14" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); removeGoalkeeper(k.id); }} style={{ cursor: "pointer" }}>{isActive("keeper", k.id) ? "✕" : ""}</text>
+                    {isActive("keeper", k.id) && <ActBtn x={k.x} y={k.y - 38} icon="del" title="Eliminar" onDown={() => removeGoalkeeper(k.id)} />}
                   </g>
                 ))}
                 {texts.map((t) => (
@@ -2191,8 +2181,8 @@ export default function EIIEditor() {
                     </text>
                     {isActive("text", t.id) && (
                       <>
-                        <text x={t.x - 14} y={t.y - 22} textAnchor="middle" fontSize="14" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); startEditText(t); }} style={{ cursor: "pointer" }}>✎</text>
-                        <text x={t.x + 6} y={t.y - 22} textAnchor="middle" fontSize="14" fill="#94a3b8" onPointerDown={(e) => { e.stopPropagation(); removeText(t.id); }} style={{ cursor: "pointer" }}>✕</text>
+                        <ActBtn x={t.x - 17} y={t.y - 36} icon="edit" title="Editar" onDown={() => startEditText(t)} />
+                        <ActBtn x={t.x + 17} y={t.y - 36} icon="del" title="Eliminar" onDown={() => removeText(t.id)} />
                       </>
                     )}
                   </g>
