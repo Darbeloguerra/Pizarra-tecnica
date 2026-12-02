@@ -192,6 +192,15 @@ export default function EIIEditor() {
     try { localStorage.setItem("pizarra.datacard", JSON.stringify(n)); } catch (err) { /* nada */ }
     return n;
   });
+  // Etiquetas laterales automáticas de las zonas (medidas · EII · demanda): visibles u ocultas; se recuerda en este dispositivo.
+  const [zoneLabels, setZoneLabelsRaw] = useState(() => {
+    try { return localStorage.getItem("pizarra.etqZona") !== "0"; } catch (err) { return true; }
+  });
+  const toggleZoneLabels = () => {
+    const next = !zoneLabels;
+    setZoneLabelsRaw(next);
+    try { localStorage.setItem("pizarra.etqZona", next ? "1" : "0"); } catch (err) { /* nada */ }
+  };
   const [cardSel, setCardSel] = useState(false);
   const cardDrag = useRef(null);
   const cardGeo = useRef({});
@@ -1512,7 +1521,7 @@ export default function EIIEditor() {
     const st = computeStats(z, players, thresholds);
     const q = st.quadrant;
     const eiiS = st.eii !== null ? String(Math.round(st.eii)) : "–";
-    const roles = st.poseedores || st.defensores ? ` · ${st.poseedores}P/${st.defensores}D` : "";
+    const roles = st.poseedores || st.defensores ? ` · ${st.poseedores}A/${st.defensores}D` : "";
     return {
       title: zones.length > 1 ? `Zona ${i + 1}` : "Zona", dims: `${fmtM(z.w)}×${fmtM(z.h)} m`, eii: eiiS, eiiW: eiiS.length * 15 + 6,
       color: (q && QUADRANT_COLOR[q]) || "#334155", light: (q && CARD_LIGHT[q]) || "#CBD5E1",
@@ -1721,6 +1730,7 @@ export default function EIIEditor() {
       place: () => { if (skPos === "PT" && !skComodin) addGoalkeeper(); else addPlayer(SK_TEAM[skTeam], skComodin ? "" : skPos, skComodin ? "poseedor" : skRole); say("Ficha colocada en el campo"); },
     },
     dc: { on: dataCard.on, toggle: () => { setDataCard((c) => ({ ...c, on: !c.on })); setCardSel(false); }, style: dataCard.on ? "background:#101828;color:#fff;border-color:#101828" : "" },
+    zl: { on: zoneLabels, toggle: toggleZoneLabels, style: zoneLabels ? "background:#101828;color:#fff;border-color:#101828" : "" },
     ficha: { pickC: () => setTokenStyle("circle"), pickS: () => setTokenStyle("jersey"), cStyle: tokenStyle === "circle" ? sOn : sOff, sStyle: tokenStyle === "jersey" ? sOn : sOff,
       size: tokenSize, setSize: setTokenSize, compact: compactTokens, toggleCompact, on: sOn, off: sOff },
     mat: { cone: () => addMaterial("cone"), pica: () => addMaterial("pole"), balon: addBall, mini: addMiniGoal, porteria: () => addMaterial("biggoal") },
@@ -1930,7 +1940,7 @@ export default function EIIEditor() {
                   const pillX = pillCx - pillW / 2;
                   const pillY = pillCy - pillH / 2;
                   const pillRot = (halfMode ? halfRot : 0) - (best.v ? 90 : 0);
-                  const pillVisible = !halfMode || (sTop < sMaxY && sBottom > 0);
+                  const pillVisible = zoneLabels && (!halfMode || (sTop < sMaxY && sBottom > 0));
                   return (
                     <g key={z.id}>
                       <rect
