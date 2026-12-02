@@ -243,8 +243,13 @@ export default function EIIEditor() {
   const [markerDimDraft, setMarkerDimDraft] = useState({ w: "", h: "" });
   const [saveNameDraft, setSaveNameDraft] = useState("");
   const [classDraft, setClassDraft] = useState(null);
+  const [descDraft, setDescDraft] = useState("");
   useEffect(() => {
-    if (showSaveForm) setClassDraft((library.find((t) => t.id === loadedTaskId) || {}).classification || null);
+    if (showSaveForm) {
+      const lt = library.find((t) => t.id === loadedTaskId) || {};
+      setClassDraft(lt.classification || null);
+      setDescDraft(lt.description || "");
+    }
   }, [showSaveForm]); // eslint-disable-line react-hooks/exhaustive-deps
   const [libFilter, setLibFilter] = useState({ demand: "all", minPlayers: "", maxPlayers: "" });
   const [libBusy, setLibBusy] = useState(false);
@@ -1105,6 +1110,7 @@ export default function EIIEditor() {
           playerTotal: players.length,
         },
         ...(cleanClass(classDraft) ? { classification: cleanClass(classDraft) } : {}),
+        ...(descDraft.trim() ? { description: descDraft.trim() } : {}),
         data: { zones, players, goalkeepers, balls, miniGoals, lines, markers, materials, texts, pens, frames: anim.exportFrames() },
       };
       const newLib = [task, ...fresh];
@@ -1116,6 +1122,7 @@ export default function EIIEditor() {
         setShowSaveForm(false);
         setSaveNameDraft("");
         setClassDraft(null);
+        setDescDraft("");
       }
     } finally {
       setLibBusy(false);
@@ -1144,6 +1151,7 @@ export default function EIIEditor() {
               ...t,
               savedAt: Date.now(),
               classification: cleanClass(classDraft),
+              description: descDraft.trim() || undefined,
               summary: {
                 zoneCount: zones.length,
                 dims: zones.map((z) => `${(z.w / SCALE).toFixed(1)}×${(z.h / SCALE).toFixed(1)}m`),
@@ -1338,14 +1346,14 @@ export default function EIIEditor() {
     const ok = await persistLibrary(newLib);
     if (ok) setLibrary(newLib);
   };
-  const classifyTask = async (id, classification) => {
+  const classifyTask = async (id, classification, description) => {
     setLibError(null);
     const fresh = await fetchFreshListOrNull("getTasks");
     if (fresh === null) {
       setLibError("No se pudo comprobar la biblioteca (sin conexión). No se ha cambiado nada: inténtalo de nuevo.");
       return false;
     }
-    const newLib = fresh.map((t) => { if (t.id !== id) return t; const { classification: _o, ...rest } = t; return classification ? { ...rest, classification } : rest; });
+    const newLib = fresh.map((t) => { if (t.id !== id) return t; const { classification: _o, description: _d, ...rest } = t; return { ...rest, ...(classification ? { classification } : {}), ...(description ? { description } : {}) }; });
     const ok = await persistLibrary(newLib);
     if (ok) setLibrary(newLib);
     return ok;
@@ -1807,7 +1815,7 @@ export default function EIIEditor() {
         <NewTaskDialog loadedTask={loadedTask} onClose={() => setShowNewTask(false)} onSaveFirst={() => { setShowNewTask(false); setShowSaveForm(true); }} onNew={() => { reset(); setShowNewTask(false); say("Nueva tarea"); }} />
       )}
       {showSaveForm && (
-        <SaveDialog key={String(loadedTaskId)} classification={classDraft} setClassification={setClassDraft} loadedTask={loadedTask} name={saveNameDraft} setName={setSaveNameDraft} busy={libBusy} error={libError} onSave={saveCurrentTask} onOverwrite={overwriteCurrentTask} onClose={() => setShowSaveForm(false)} />
+        <SaveDialog key={String(loadedTaskId)} classification={classDraft} setClassification={setClassDraft} description={descDraft} setDescription={setDescDraft} loadedTask={loadedTask} name={saveNameDraft} setName={setSaveNameDraft} busy={libBusy} error={libError} onSave={saveCurrentTask} onOverwrite={overwriteCurrentTask} onClose={() => setShowSaveForm(false)} />
       )}
       {editingTextId !== null && (
         <TextDialog value={editTextDraft} setValue={setEditTextDraft} onOk={commitEditText} onClose={() => setEditingTextId(null)} />
