@@ -2,7 +2,7 @@ import { useState } from "react";
 import { computeStats } from "../../calc/stats.js";
 import { SCALE, VB_W, VB_H, TEAM_COLOR } from "../../calc/constants.js";
 import { Modal, dlg, ClassifyDialog } from "./Dialogs.jsx";
-import { CLASS_SINGLE, classTags } from "../../calc/classification.js";
+import { CLASS_SINGLE, CLASS_MULTI, classTags } from "../../calc/classification.js";
 
 // Página «Biblioteca de tareas» con el marcado y estilos del boceto (Library.dc.html), conectada a los datos reales.
 const Q = {
@@ -45,10 +45,10 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
   const [draft, setDraft] = useState("");
   const [confirm, setConfirm] = useState(null);
   const [classifying, setClassifying] = useState(null);
-  const [cf, setCf] = useState({ fase: "", estrategia: "" });
+  const [cf, setCf] = useState({ fase: "", estrategia: "", objOf: "", objDef: "", contOf: "", contDef: "" });
   const base = library.filter((t) => t.name.toLowerCase().includes(query.trim().toLowerCase()) && (!min || t.summary.maxTeamPlayers >= Number(min)) && (!max || t.summary.maxTeamPlayers <= Number(max)));
   const byDemand = demand === "all" ? base : base.filter((t) => t.summary.demands.includes(demand));
-  const tasks = byDemand.filter((t) => CLASS_SINGLE.every((f) => !cf[f.key] || t.classification?.[f.key] === cf[f.key]));
+  const tasks = byDemand.filter((t) => CLASS_SINGLE.every((f) => !cf[f.key] || t.classification?.[f.key] === cf[f.key]) && CLASS_MULTI.every((f) => !cf[f.key] || (t.classification?.[f.key] || []).includes(cf[f.key])));
   const keys = ["all", "fuerza", "resistencia", "velocidad", "recuperatorio"];
   return (
     <div style={{ minHeight: "100vh", background: "#F3F4F1", fontFamily: F, color: "#0F172A", display: "flex", flexDirection: "column" }}>
@@ -93,6 +93,15 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
               {f.label}
               <select value={cf[f.key]} onChange={(e) => setCf({ ...cf, [f.key]: e.target.value })} style={sl}>
                 <option value="">Todas</option>
+                {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            </label>
+          ))}
+          {CLASS_MULTI.map((f) => (
+            <label key={f.key} style={fl}>
+              {f.label}
+              <select value={cf[f.key]} onChange={(e) => setCf({ ...cf, [f.key]: e.target.value })} style={sl}>
+                <option value="">Todos</option>
                 {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
             </label>
