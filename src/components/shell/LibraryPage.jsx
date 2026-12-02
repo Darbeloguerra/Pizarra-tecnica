@@ -9,7 +9,7 @@ const Q = {
   fuerza: { label: "Fuerza", chip: "background:#F1F5F9;color:#334155", fill: "#64748B" },
   resistencia: { label: "Resistencia", chip: "background:#FFE4E6;color:#9F1239", fill: "#E11D48" },
   velocidad: { label: "Velocidad", chip: "background:#DBEAFE;color:#1E40AF", fill: "#2563EB" },
-  recuperatorio: { label: "Recuperatorio", chip: "background:#D1FAE5;color:#065F46", fill: "#10B981" },
+  recuperatorio: { label: "Recuperación", chip: "background:#D1FAE5;color:#065F46", fill: "#10B981" },
 };
 const chipStyle = (s) => Object.fromEntries(s.split(";").filter(Boolean).map((d) => { const [k, v] = d.split(":"); return [k.replace(/-([a-z])/g, (_, c) => c.toUpperCase()), v]; }));
 const F = "Inter, system-ui, sans-serif";
@@ -17,6 +17,9 @@ const SG = "'Space Grotesk', sans-serif";
 const MONO = "'JetBrains Mono', monospace";
 const tl = { display: "inline-flex", alignItems: "center", gap: 8, height: 40, padding: "0 14px", border: "1px solid #E2E4DE", borderRadius: 10, background: "#fff", color: "#0F172A", fontSize: 13, fontWeight: 500, textDecoration: "none", fontFamily: F, cursor: "pointer", boxSizing: "border-box" };
 const numIn = { width: 56, height: 36, border: "1px solid #E2E4DE", borderRadius: 8, padding: "0 8px", fontFamily: MONO, fontSize: 13, boxSizing: "border-box" };
+
+const fl = { display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "#566070", fontWeight: 600 };
+const sl = { height: 40, border: "1px solid #E2E4DE", borderRadius: 10, padding: "0 8px", fontFamily: "inherit", fontSize: 14, fontWeight: 400, color: "#0F172A", background: "#fff", minWidth: 170 };
 
 function preview(task, thresholds) {
   const d = task.data || {};
@@ -73,24 +76,26 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
           </button>
         </div>
         {error && <div style={{ padding: "10px 14px", borderRadius: 10, background: "#FFE4E6", color: "#9F1239", fontSize: 13 }}>{error}</div>}
-        <section aria-label="Filtros" style={{ background: "#fff", border: "1px solid #E2E4DE", borderRadius: 16, padding: 12, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+        <section aria-label="Filtros" style={{ background: "#fff", border: "1px solid #E2E4DE", borderRadius: 16, padding: 12, display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: 12 }}>
           <label style={{ display: "flex", alignItems: "center", gap: 8, height: 40, padding: "0 12px", border: "1px solid #E2E4DE", borderRadius: 10, flex: "1 1 220px", maxWidth: 300, boxSizing: "border-box" }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#566070" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
             <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar por nombre" aria-label="Buscar tarea por nombre" style={{ border: 0, outline: 0, fontFamily: "inherit", fontSize: 14, width: "100%", background: "transparent", color: "#0F172A" }} />
           </label>
-          <div role="group" aria-label="Demanda física" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            {keys.map((k) => (
-              <button key={k} type="button" onClick={() => setDemand(k)} style={{ height: 36, padding: "0 14px", borderRadius: 999, fontSize: 13, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", fontFamily: F, ...(demand === k ? { border: "1px solid #101828", background: "#101828", color: "#fff" } : { border: "1px solid #E2E4DE", background: "#fff", color: "#344054" }) }}>
-                {k === "all" ? "Todas" : Q[k].label}
-                <span style={{ fontFamily: MONO, fontSize: 12, opacity: 0.8 }}>{k === "all" ? base.length : base.filter((t) => t.summary.demands.includes(k)).length}</span>
-              </button>
-            ))}
-          </div>
-          {CLASS_SINGLE.map((f) => (
-            <select key={f.key} aria-label={f.label} value={cf[f.key]} onChange={(e) => setCf({ ...cf, [f.key]: e.target.value })} style={{ height: 40, border: "1px solid #E2E4DE", borderRadius: 10, padding: "0 8px", fontFamily: "inherit", fontSize: 13, background: "#fff", maxWidth: 190 }}>
-              <option value="">{f.label}: todas</option>
-              {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
+          <label style={fl}>
+            Tipo de tarea
+            <select value={demand} onChange={(e) => setDemand(e.target.value)} style={sl}>
+              <option value="all">Todas</option>
+              {keys.filter((k) => k !== "all").map((k) => <option key={k} value={k}>{Q[k].label}</option>)}
             </select>
+          </label>
+          {CLASS_SINGLE.map((f) => (
+            <label key={f.key} style={fl}>
+              {f.label}
+              <select value={cf[f.key]} onChange={(e) => setCf({ ...cf, [f.key]: e.target.value })} style={sl}>
+                <option value="">Todas</option>
+                {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            </label>
           ))}
           <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#566070" }}>
             Jugadores por equipo
