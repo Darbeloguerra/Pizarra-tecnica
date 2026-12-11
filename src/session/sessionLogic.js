@@ -96,10 +96,11 @@ const fieldOf=(o,bw,bh,dm,idx)=>{
   const cx=ux+uw/2, cy=uy+uh/2, vx=w<=1110?Math.min(Math.max(cx-w/2,0),1110-w):cx-w/2, vy=h<=740?Math.min(Math.max(cy-h/2,0),740-h):cy-h/2;
   const kx=bw/w, NT=o.slots.y.length+o.slots.r.length+o.slots.c.length+o.slots.k.length;
   dm=Math.round(Math.max(8,Math.min(dm,Math.sqrt(aw*ah*kx*kx/(Math.max(NT,1)*3.2)))));
-  const toks=[], sl=o.slots, as=o.asg, lab=(tm,k)=>{ if(!o.des||dm<11) return {t:'',on:true}; const dd=as[tm][k]; if(dd!=null) return {t:String(dd),on:true}; const pz=sl[tm][k]; return {t:o.posOn&&pz?pz:'',on:false};};
+  const toks=[], sl=o.slots, as=o.asg, lab=(tm,k)=>{ if(!o.des||dm<11) return {t:'',on:true}; const dd=as[tm][k]; if(dd!=null) return {t:'',on:true}; const pz=sl[tm][k]; return {t:o.posOn&&pz?pz:'',on:false};};
   const px=(x,y)=>[(x-vx)*kx-dm/2,(y-vy)*kx-dm/2];
   const push=(tm,x,y,k,role)=>{const q=px(x,y),lb=lab(tm,k),cc=CT(l,tm); const ring=tm==='k'?RING.k:(role==='defensor'?'#dc2626':'#16a34a');
-    const fill=lb.on?cc.c:'rgba(255,255,255,.55)', col=lb.on?cc.t:'#4B5A52', bord=lb.on?'1px solid '+INK:'1.5px dashed '+INK;
+    const tint=(h)=>{ const m=/^#?([0-9a-f]{6})$/i.exec(h||''); if(!m) return 'rgba(255,255,255,.55)'; const v=parseInt(m[1],16); return `rgba(${v>>16},${(v>>8)&255},${v&255},.5)`; };
+    const fill=lb.on?cc.c:tint(cc.c), col=lb.on?cc.t:INK, bord=lb.on?'1px solid '+INK:'1.5px dashed '+INK;
     toks.push({lab:lb.t,st:`position:absolute;left:${q[0].toFixed(1)}px;top:${q[1].toFixed(1)}px;width:${dm}px;height:${dm}px;border-radius:50%;box-sizing:border-box;background:${fill};color:${col};border:${bord};box-shadow:0 0 0 1.6px #fff,0 0 0 3.2px ${lb.on?ring:'#9DB5A6'};display:flex;align-items:center;justify-content:center;font-size:${Math.max(6,dm*0.46).toFixed(1)}px;font-weight:800;line-height:1;font-family:${FONT}`});};
   ['k','y','r','c'].forEach((tm)=>{ (l.pos[tm]||[]).forEach((q,k)=>push(tm,q[0],q[1],k,q[2])); });
   const mid=l.goals[0]&&l.goals[1];
