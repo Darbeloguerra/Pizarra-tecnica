@@ -17,6 +17,7 @@ const F = "Inter, system-ui, sans-serif";
 const SG = "'Space Grotesk', sans-serif";
 const MONO = "'JetBrains Mono', monospace";
 const tl = { display: "inline-flex", alignItems: "center", gap: 8, height: 40, padding: "0 14px", border: "1px solid #E2E4DE", borderRadius: 10, background: "#fff", color: "#0F172A", fontSize: 13, fontWeight: 500, textDecoration: "none", fontFamily: F, cursor: "pointer", boxSizing: "border-box" };
+const segTab = { height: 42, padding: "0 22px", borderRadius: 10, border: "1.5px solid #E2E4DE", background: "#fff", color: "#0F172A", fontWeight: 800, fontSize: 14, cursor: "pointer", fontFamily: F };
 const numIn = { width: 56, height: 36, border: "1px solid #E2E4DE", borderRadius: 8, padding: "0 8px", fontFamily: MONO, fontSize: 13, boxSizing: "border-box" };
 
 const fl = { display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "#566070", fontWeight: 600 };
@@ -37,7 +38,7 @@ function preview(task, thresholds) {
   };
 }
 
-export default function LibraryPage({ library, loaded, loadError, error, thresholds, initials, onRetry, onOpen, onRename, onDelete, onClassify, onBack, onNew }) {
+export default function LibraryPage({ library, loaded, loadError, error, thresholds, initials, onRetry, onOpen, onRename, onDelete, onClassify, onBack, onNew, pick, backLabel, sessionsCount, onSessions }) {
   const [query, setQuery] = useState("");
   const [demand, setDemand] = useState("all");
   const [min, setMin] = useState("");
@@ -64,19 +65,36 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
           </div>
         </div>
         <div style={{ marginLeft: "auto", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-          <button type="button" onClick={onBack} style={tl}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>Volver al editor</button>
+          <button type="button" onClick={onBack} style={tl}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>{backLabel || "Volver al editor"}</button>
           <div style={{ width: 40, height: 40, borderRadius: "50%", background: "#101828", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 600 }} aria-label="Sesión iniciada">{initials}</div>
         </div>
       </header>
       <main style={{ padding: "28px 24px 32px", display: "flex", flexDirection: "column", gap: 20, flex: 1, maxWidth: 1392, width: "100%", boxSizing: "border-box", margin: "0 auto" }}>
+        {!pick && onSessions && (
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+            <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: ".14em", color: "#0B6B45", marginRight: 4 }}>BIBLIOTECA</span>
+            <button type="button" style={{ ...segTab, background: "#0B6B45", borderColor: "#0B6B45", color: "#fff" }}>Tareas · {library.length}</button>
+            <button type="button" onClick={onSessions} style={segTab}>Sesiones · {sessionsCount || 0}</button>
+          </div>
+        )}
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: 16 }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <h1 style={{ margin: 0, fontFamily: SG, fontSize: 32, fontWeight: 700, letterSpacing: "-0.02em" }}>Biblioteca de tareas</h1>
-            <span style={{ fontSize: 14, color: "#566070" }}>{library.length} {library.length === 1 ? "tarea guardada" : "tareas guardadas"} · compartidas con tu cuerpo técnico</span>
+            {pick ? (
+              <>
+                <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: ".14em", color: "#0B6B45" }}>BIBLIOTECA DE TAREAS</span>
+                <h1 style={{ margin: 0, fontFamily: SG, fontSize: 32, fontWeight: 700, letterSpacing: "-0.02em" }}>Elige la tarea para {pick.label}</h1>
+                <span style={{ fontSize: 14, color: "#566070" }}>Elegir una tarea la coloca en este hueco de la sesión</span>
+              </>
+            ) : (
+              <>
+                <h1 style={{ margin: 0, fontFamily: SG, fontSize: 32, fontWeight: 700, letterSpacing: "-0.02em" }}>Biblioteca de tareas</h1>
+                <span style={{ fontSize: 14, color: "#566070" }}>{library.length} {library.length === 1 ? "tarea guardada" : "tareas guardadas"} · compartidas con tu cuerpo técnico</span>
+              </>
+            )}
           </div>
-          <button type="button" onClick={onNew} style={{ ...tl, marginLeft: "auto", background: "#0B6B45", borderColor: "#0B6B45", color: "#fff", fontWeight: 600, height: 44, padding: "0 18px" }}>
+          {!pick && <button type="button" onClick={onNew} style={{ ...tl, marginLeft: "auto", background: "#0B6B45", borderColor: "#0B6B45", color: "#fff", fontWeight: 600, height: 44, padding: "0 18px" }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Nueva tarea
-          </button>
+          </button>}
         </div>
         {error && <div style={{ padding: "10px 14px", borderRadius: 10, background: "#FFE4E6", color: "#9F1239", fontSize: 13 }}>{error}</div>}
         <section aria-label="Filtros" style={{ background: "#fff", border: "1px solid #E2E4DE", borderRadius: 16, padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
@@ -158,10 +176,18 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
                   {t.description && <p style={{ margin: 0, fontSize: 13, color: "#566070", lineHeight: 1.4, display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden", whiteSpace: "pre-wrap" }}>{t.description}</p>}
                   {classTags(t.classification).length > 0 && (
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                      {classTags(t.classification).map((g) => <span key={g} style={{ padding: "2px 8px", borderRadius: 999, background: "#F3F4F1", color: "#566070", fontSize: 11 }}>{g}</span>)}
+                      {classTags(t.classification).map((g, gi) => <span key={g + gi} style={{ padding: "2px 8px", borderRadius: 999, background: "#F3F4F1", color: "#566070", fontSize: 11 }}>{g}</span>)}
                     </div>
                   )}
                 </div>
+                {pick ? (() => {
+                  const at = (pick.current || []).indexOf(t.id), cur = at === pick.slot, used = at >= 0 && !cur;
+                  return (
+                    <button type="button" onClick={() => pick.onPick(t)} style={{ height: 38, borderRadius: 10, border: cur || used ? "1.5px solid #0B6B45" : "none", background: cur || used ? "#fff" : "#0B6B45", color: cur || used ? "#0B6B45" : "#fff", fontWeight: 800, fontSize: 12, fontFamily: "inherit", cursor: "pointer" }}>
+                      {cur ? "✓ Es la actual" : used ? `En T${at + 1} · intercambiar` : "Elegir esta tarea"}
+                    </button>
+                  );
+                })() : (
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 2 }}>
                   <button type="button" onClick={() => onOpen(t)} style={{ ...tl, flex: 1, justifyContent: "center", height: 38, background: "#101828", borderColor: "#101828", color: "#fff", fontWeight: 600 }}>Abrir tarea</button>
                   <button type="button" aria-label="Renombrar" onClick={() => { if (renaming === t.id) { onRename(t.id, draft); setRenaming(null); } else { setRenaming(t.id); setDraft(t.name); } }} style={{ ...tl, width: 38, height: 38, padding: 0, justifyContent: "center" }}>
@@ -174,6 +200,7 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
                   </button>
                 </div>
+                )}
               </article>
             );
           })}
