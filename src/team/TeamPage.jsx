@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { LINES, abbrOf, emptyTeam, teamComplete } from "./teamStore.js";
+import { LINES, abbrOf, emptyTeam, nextPid, teamComplete } from "./teamStore.js";
 
 // Módulo "Crea tu equipo": datos del club, escudo, colores y plantilla. La hoja de sesión lee de aquí.
 const F = "Inter, system-ui, sans-serif";
@@ -54,26 +54,16 @@ export default function TeamPage({ state, onChange, onDeleteTeam, onBack, initia
   };
   const fileRef = useRef(null);
   const [msg, setMsg] = useState("");
-  const [nd, setNd] = useState("");
   const [nn, setNn] = useState("");
   const [nl, setNl] = useState("CT");
   const set = (patch) => setTeam({ ...team, ...patch });
-  const taken = (d, except) => team.players.some((p, i) => i !== except && Number(p.d) === Number(d));
   const addPlayer = () => {
-    const d = Number(nd), name = nn.trim();
-    if (!Number.isInteger(d) || d < 1 || d > 99) return setMsg("El dorsal debe ser un número entre 1 y 99.");
+    const name = nn.trim();
     if (!name) return setMsg("Escribe el nombre del jugador.");
-    if (taken(d, -1)) return setMsg("Ya hay un jugador con el dorsal " + d + ".");
-    set({ players: [...team.players, { d, name, line: nl }] });
-    setNd(""); setNn(""); setMsg("");
+    set({ players: [...team.players, { d: nextPid(team.players), name, line: nl }] });
+    setNn(""); setMsg("");
   };
   const editPlayer = (i, patch) => {
-    if (patch.d !== undefined) {
-      const d = Number(patch.d);
-      if (!Number.isInteger(d) || d < 1 || d > 99) return setMsg("El dorsal debe ser un número entre 1 y 99.");
-      if (taken(d, i)) return setMsg("Ya hay un jugador con el dorsal " + d + ".");
-      patch = { ...patch, d };
-    }
     setMsg("");
     set({ players: team.players.map((p, k) => (k === i ? { ...p, ...patch } : p)) });
   };
@@ -168,7 +158,6 @@ export default function TeamPage({ state, onChange, onDeleteTeam, onBack, initia
         <section style={card}>
           <h2 style={h2}>Plantilla · {team.players.length} {team.players.length === 1 ? "jugador" : "jugadores"}</h2>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end" }}>
-            <label style={{ ...lab, flex: "0 1 90px" }}>Dorsal<input style={inp} type="number" inputMode="numeric" min={1} max={99} value={nd} onChange={(e) => setNd(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addPlayer()} /></label>
             <label style={lab}>Nombre<input style={inp} value={nn} onChange={(e) => setNn(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addPlayer()} placeholder="Nombre y apellidos" /></label>
             <label style={{ ...lab, flex: "0 1 180px" }}>Línea<select style={inp} value={nl} onChange={(e) => setNl(e.target.value)}>{LINES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
             <button type="button" onClick={addPlayer} style={{ ...tl, background: G, borderColor: G, color: "#fff", fontWeight: 600, height: 40 }}>＋ Añadir</button>
@@ -181,8 +170,7 @@ export default function TeamPage({ state, onChange, onDeleteTeam, onBack, initia
               <div key={lk} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: ".12em", color: G }}>{ll.toUpperCase()} · {rows.length}</span>
                 {rows.map(({ p, i }) => (
-                  <div key={i + "-" + p.d} style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                    <input style={{ ...inp, width: 72, height: 36, fontWeight: 700 }} type="number" inputMode="numeric" defaultValue={p.d} onBlur={(e) => { if (Number(e.target.value) !== Number(p.d)) editPlayer(i, { d: e.target.value }); }} />
+                  <div key={p.d} style={{ display: "flex", gap: 8, alignItems: "center" }}>
                     <input style={{ ...inp, height: 36, flex: 1 }} value={p.name} onChange={(e) => editPlayer(i, { name: e.target.value })} />
                     <select style={{ ...inp, height: 36, width: 150 }} value={p.line} onChange={(e) => editPlayer(i, { line: e.target.value })}>{LINES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
                     <button type="button" aria-label="Quitar jugador" onClick={() => set({ players: team.players.filter((_, k) => k !== i) })} style={{ ...tl, width: 36, height: 36, padding: 0, justifyContent: "center", color: "#9F1239" }}>✕</button>
