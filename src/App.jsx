@@ -26,7 +26,6 @@ import SketchDefs from "./components/pitch/SketchDefs.jsx";
 import { PITCH_BASE_SVG, PITCH_LINES_SVG } from "./components/pitch/sketchArt.js";
 import { ConeArt, PoleArt, BallArt, MiniGoalArt, BigGoalArt } from "./components/pitch/MaterialArt.jsx";
 import SketchShell from "./components/shell/SketchShell.jsx";
-import { useViewportHeight, useBox, fitSize } from "./core/useFit.js";
 import { cleanClass } from "./calc/classification.js";
 import LibraryPage from "./components/shell/LibraryPage.jsx";
 import SessionStudio from "./session/SessionStudio.jsx";
@@ -38,8 +37,6 @@ import { CloseTabDialog, NewTaskDialog, SaveDialog, TextDialog, PosDialog, Setti
 const migratePens = (arr) => (arr || []).map((q) => (q.type ? q : { id: q.id, type: "free", pts: q.pts, col: q.color }));
 
 export default function EIIEditor() {
-  useViewportHeight();
-  const [boxRef, fieldBox] = useBox();
   const svgRef = useRef(null);
   const dragRef = useRef(null);
   const zonesRef = useRef([]);
@@ -1915,8 +1912,8 @@ export default function EIIEditor() {
       {pngUrl && <PngDialog url={pngUrl} onClose={() => setPngUrl(null)} />}
       {showUserAdmin && <UserAdminModal {...auth} />}
       <SketchShell v={sv} slot={{ field: (
-        <div ref={boxRef} style={{ flex: "1 1 0", minHeight: 0, minWidth: 0, position: "relative", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", background: "#E9ECE6" }}>
-          <div style={{ position: "relative", touchAction: "none", flex: "none", ...(fitSize(fieldBox, fieldAR) ? { width: fitSize(fieldBox, fieldAR).w, height: fitSize(fieldBox, fieldAR).h } : { width: "100%", aspectRatio: String(fieldAR) }) }}>
+        <div style={{ flex: "1 1 0", minHeight: 0, position: "relative", display: "flex", alignItems: "center", justifyContent: "center", containerType: "size", background: "#E9ECE6" }}>
+          <div style={{ position: "relative", touchAction: "none", containerType: "size", width: `min(100cqw,calc(100cqh*${fieldAR}))`, aspectRatio: String(fieldAR) }}>
             <svg
               ref={svgRef}
               viewBox={zoomVB ? `${zoomVB.x} ${zoomVB.y} ${zoomVB.w} ${zoomVB.h}` : halfMode ? `0 0 ${halfDispW} ${halfDispH}` : `${vbX} ${vbY} ${vbW} ${vbH}`}
