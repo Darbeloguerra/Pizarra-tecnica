@@ -55,6 +55,8 @@ export function adaptTask(t, thresholds) {
     serie: `${dos.s} × ${dos.m}′`, pausa: fmtPause(dos.p), esp: `${w} × ${h}`,
     o: cls.objOf, d: cls.objDef, desc: (t.description || "").replace(/\s+/g, " ").trim(), norm: "", var: "",
     area, view: [x0, y0, x1 - x0, y1 - y0], goals, seed: 1, mix: 0, slots, assign: { y: [], r: [], c: [], k: [] }, pos, posOn: players.some((p) => !!p.pos),
+    // giro del campo tal como se diseñó: en ½ campo el editor lo muestra girado (portería arriba o abajo)
+    rot: d.view && d.view.mode === "half" ? (d.view.side === "r" ? "r" : "l") : "",
     dem, cls, eii: st && st.eii != null ? Math.round(st.eii) : null, tcol,
   };
 }
