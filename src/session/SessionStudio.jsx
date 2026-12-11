@@ -12,7 +12,7 @@ const clubFor = (team) => {
   return { ...c, noCrest: !c.crest, badgeSt: `width:32px;height:32px;border-radius:50%;border:2px solid ${c.color1};color:${c.color2};font-weight:800;font-size:9px;display:flex;align-items:center;justify-content:center;flex:none;overflow:hidden;box-sizing:border-box;background:#fff` };
 };
 
-export default function SessionStudio({ library, thresholds, team, st, setSt, sessions, setSessions, onOpenPick, onGoTasks, onExit, apiRef }) {
+export default function SessionStudio({ library, thresholds, team, st, setSt, sessions, setSessions, onOpenPick, onGoTasks, onGoTeams, onExit, apiRef }) {
   const D = useMemo(() => buildData(library, thresholds, playersForSheet(team)), [library, thresholds, team]);
   const rootRef = useRef(null);
   const [area, setArea] = useState({ w: 1208, h: 900 });
@@ -30,7 +30,7 @@ export default function SessionStudio({ library, thresholds, team, st, setSt, se
   const set = (o) => setSt((p) => ({ ...p, ...o }));
   const env = {
     D, sessions, setSessions, area, club: clubFor(team), footDate: new Date().toLocaleDateString("es-ES"),
-    openPick: onOpenPick, goTasks: onGoTasks, exit: onExit,
+    openPick: onOpenPick, goTasks: onGoTasks, goTeams: onGoTeams, exit: onExit,
     expose: (api) => { if (apiRef) apiRef.current = api; },
   };
   let v;
