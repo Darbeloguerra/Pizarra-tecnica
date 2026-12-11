@@ -164,7 +164,7 @@ export default function EIIEditor() {
   // Hoja de sesión: su estado vive aquí para no perderlo al ir a la biblioteca de tareas a elegir una.
   const [showSession, setShowSession] = useState(false);
   // La sesión en curso se guarda sola en este dispositivo (por equipo): si Safari recarga la página o sales del módulo, se recupera tal cual.
-  const STUDIO_KEYS = ["orient", "sess", "des", "princ", "asg", "mk", "cfg", "status", "libS", "meta", "sel", "tab"];
+  const STUDIO_KEYS = ["orient", "sess", "des", "princ", "asg", "mk", "cfg", "status", "libS", "rotS", "meta", "sel", "tab"];
   const studioKey = (id) => "pizarra.sesionEnCurso.v1." + id;
   const readStudio = (id) => { try { const v = JSON.parse(localStorage.getItem(studioKey(id)) || "null"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; } };
   const [studio, setStudioRaw] = useState(() => { const t = activeTeam(loadTeams()); return t ? readStudio(t.id) : {}; });
@@ -1161,7 +1161,7 @@ export default function EIIEditor() {
         },
         ...(cleanClass(classDraft) ? { classification: cleanClass(classDraft) } : {}),
         ...(descDraft.trim() ? { description: descDraft.trim() } : {}),
-        data: { zones, players, goalkeepers, balls, miniGoals, lines, markers, materials, texts, pens, frames: anim.exportFrames() },
+        data: { zones, players, goalkeepers, balls, miniGoals, lines, markers, materials, texts, pens, frames: anim.exportFrames(), view: { mode: viewMode, side: halfSide } },
       };
       const newLib = [task, ...fresh];
       const ok = await persistLibrary(newLib);
@@ -1209,7 +1209,7 @@ export default function EIIEditor() {
                 maxTeamPlayers,
                 playerTotal: players.length,
               },
-              data: { zones, players, goalkeepers, balls, miniGoals, lines, markers, materials, texts, pens, frames: anim.exportFrames() },
+              data: { zones, players, goalkeepers, balls, miniGoals, lines, markers, materials, texts, pens, frames: anim.exportFrames(), view: { mode: viewMode, side: halfSide } },
             }
           : t
       );
