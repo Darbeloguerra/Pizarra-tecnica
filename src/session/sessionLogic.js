@@ -162,7 +162,7 @@ const avail=players.filter((p)=>p.s==='d').length, part=players.filter((p)=>p.s=
 const stDot=(s,z)=>s==='d'?`flex:none;width:${z}px;height:${z}px;border-radius:50%;background:#16a34a`:s==='p'?`flex:none;width:${z}px;height:${z}px;border-radius:50%;background:linear-gradient(90deg,#F59E0B 50%,#fff 50%);border:1.5px solid #F59E0B;box-sizing:border-box`:s==='l'?`flex:none;width:${z}px;height:${z}px;background:#DC2626;border-radius:2px`:`flex:none;width:${z}px;height:${z}px;border-radius:50%;background:#fff;border:1.8px solid #8A93A8;box-sizing:border-box`;
 const NEXT={d:'p',p:'f',f:'l',l:'d'};
 const cleanAsg=(ov)=>asgAll.map((o)=>{const r={}; TEAMS.forEach((tm)=>{r[tm]=o[tm].map((d)=>{const p=byD[d]; const s=p?(ov[d]??p.base):null; return p&&(s==='d'||s==='p')?d:null;});}); return r;});
-const setStatus=(d,s)=>{ const ov={...statusOv,[d]:s}; set({status:ov,asg:cleanAsg(ov)}); };
+const setStatus=(d,s)=>{ const ov={...statusOv}; if(byD[d]&&s===byD[d].base) delete ov[d]; else ov[d]=s; set({status:ov,asg:cleanAsg(ov)}); };
 // Densidad de la plantilla: con muchos jugadores las filas se compactan para que TODOS quepan en el panel sin solaparse.
 const LH=orient==='h'?440:780, rowH=Math.max(8.5,Math.min(17,(LH-LINES.length*19)/Math.max(1,players.length))), fs=Math.min(orient==='h'?10.5:10,Math.max(6.5,rowH*0.74)), dz=Math.max(5,Math.min(9,Math.round(rowH-4)));
 const sections=LINES.map((ln)=>{ const pl=players.filter((p)=>p.line===ln).sort((a,b)=>SORD[a.s]-SORD[b.s]||a.d-b.d);
@@ -408,7 +408,7 @@ const filled=TEAMS.reduce((a,tm)=>a+cur.asg[tm].filter((d)=>d!=null).length,0), 
 const equipoNote=cur.des?'La hoja muestra la lista con nombre y equipo.':'La hoja no muestra la lista; los equipos se ven en los puntos de la plantilla.';
 const desBtn={l:cur.des?'✓ Lista de equipos en la hoja':'Mostrar lista de equipos en la hoja',st:`width:100%;height:34px;border-radius:9px;border:1.5px solid ${cur.des?D2:BD};background:${cur.des?SOFT:'#fff'};color:${cur.des?D2:INK};font-weight:800;font-size:12px;font-family:${FONT};cursor:pointer`,pick:()=>{ const nd=des.slice(); nd[sel]=!nd[sel]; tryCfg({n,princ,des:nd,orient}); }};
 // ---------- plantilla
-const plRows=players.slice().sort((a,b)=>LORD[a.line]-LORD[b.line]||a.d-b.d).map((p)=>({nm:p.name,line:p.line,
+const plRows=players.slice().sort((a,b)=>LORD[a.line]-LORD[b.line]||a.d-b.d).map((p)=>({nm:p.name+(p.s!==p.base?' · equipo: '+SNAME[p.base].toLowerCase():''),line:p.line,
   btns:['d','p','f','l'].map((s)=>({l:s==='d'?'Disp.':s==='p'?'Parc.':s==='f'?'Fuera':'Lesión',pick:()=>setStatus(p.d,s),st:`flex:1;height:26px;border-radius:7px;border:1.5px solid ${p.s===s?(s==='d'?'#16a34a':s==='p'?'#F59E0B':s==='f'?'#8A93A8':'#DC2626'):BD};background:${p.s===s?(s==='d'?'#E6F6EC':s==='p'?'#FEF3DC':s==='f'?'#EEF0F4':'#FDE7E7'):'#fff'};color:${p.s===s?INK:MUT};font-weight:700;font-size:10px;font-family:${FONT};cursor:pointer`})),
   dot:stDot(p.s,9)}));
 return {
