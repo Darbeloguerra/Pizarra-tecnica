@@ -160,18 +160,20 @@ const stDot=(s,z)=>s==='d'?`flex:none;width:${z}px;height:${z}px;border-radius:5
 const NEXT={d:'p',p:'f',f:'l',l:'d'};
 const cleanAsg=(ov)=>asgAll.map((o)=>{const r={}; TEAMS.forEach((tm)=>{r[tm]=o[tm].map((d)=>{const p=byD[d]; const s=p?(ov[d]??p.base):null; return p&&(s==='d'||s==='p')?d:null;});}); return r;});
 const setStatus=(d,s)=>{ const ov={...statusOv,[d]:s}; set({status:ov,asg:cleanAsg(ov)}); };
+// Densidad de la plantilla: con muchos jugadores las filas se compactan para que TODOS quepan en el panel sin solaparse.
+const LH=orient==='h'?440:780, rowH=Math.max(8.5,Math.min(17,(LH-LINES.length*19)/Math.max(1,players.length))), fs=Math.min(orient==='h'?10.5:10,Math.max(6.5,rowH*0.74)), dz=Math.max(5,Math.min(9,Math.round(rowH-4)));
 const sections=LINES.map((ln)=>{ const pl=players.filter((p)=>p.line===ln).sort((a,b)=>SORD[a.s]-SORD[b.s]||a.d-b.d);
   const rows=pl.map((p)=>{ const off=p.s==='l'||p.s==='f';
     const dots=[]; for(let i=0;i<n;i++){ let tm=null; if(des[i]){ TEAMS.forEach((t)=>{ if(asgAll[i][t].indexOf(p.d)>=0) tm=t; }); } else tm=mkAll[i][p.d]||null;
       const can=!des[i]&&!TO[i].empty&&okP(p), ORD=[null,'y','r','c','k'];
-      dots.push({st:`flex:none;width:9px;height:9px;border-radius:50%;box-sizing:border-box;${tm?`background:${CT(TO[i].l,tm).c};border:1px solid ${INK}`:'background:#fff;border:1px solid #CBD3CD'};${can?'cursor:pointer':''}`,
+      dots.push({st:`flex:none;width:${dz}px;height:${dz}px;border-radius:50%;box-sizing:border-box;${tm?`background:${CT(TO[i].l,tm).c};border:1px solid ${INK}`:'background:#fff;border:1px solid #CBD3CD'};${can?'cursor:pointer':''}`,
         cyc:()=>{ if(!can) return; const nx=ORD[(ORD.indexOf(tm)+1)%5]; const na=mkAll.map((o)=>({...o})); if(nx) na[i][p.d]=nx; else delete na[i][p.d]; set({mk:na}); }}); }
-    return {dot:stDot(p.s,9), cyc:()=>setStatus(p.d,NEXT[p.s]), nm:short(p.name), why:off&&p.why?p.why:'', hasWhy:off&&!!p.why, dots,
-      rst:`display:flex;align-items:center;gap:5px;flex:1;min-height:17px;${off?'opacity:.75':''}`, dst:`flex:none;width:16px;text-align:right;font-size:9.5px;font-weight:700;color:${off?'#8A938D':D2};font-variant-numeric:tabular-nums`,
-      nst:`flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:${orient==='h'?10.5:10}px;font-weight:600;color:${off?'#8A938D':INK}`}; });
+    return {dot:stDot(p.s,dz), cyc:()=>setStatus(p.d,NEXT[p.s]), nm:short(p.name), why:off&&p.why?p.why:'', hasWhy:off&&!!p.why, dots,
+      rst:`display:flex;align-items:center;gap:5px;flex:1 1 0;min-height:0;overflow:hidden;${off?'opacity:.75':''}`, dst:`flex:none;width:16px;text-align:right;font-size:9.5px;font-weight:700;color:${off?'#8A938D':D2};font-variant-numeric:tabular-nums`,
+      nst:`flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:${fs.toFixed(1)}px;font-weight:600;color:${off?'#8A938D':INK}`}; });
   const nav=pl.filter((p)=>p.s==='d'||p.s==='p').length;
   return {name:LN[ln].toUpperCase(), cnt:nav+'/'+pl.length, rows, st:`flex:${pl.length+1} 1 0;display:flex;flex-direction:column;min-height:0`}; });
-const dotHead=Array.from({length:n},(_,i)=>({l:'T'+(i+1),st:`width:9px;text-align:center;font-size:6.5px;font-weight:800;line-height:1;color:${des[i]?D2:'#8A938D'}`}));
+const dotHead=Array.from({length:n},(_,i)=>({l:'T'+(i+1),st:`width:${dz}px;text-align:center;font-size:6.5px;font-weight:800;line-height:1;color:${des[i]?D2:'#8A938D'}`}));
 const effT=sess.reduce((a,id,i)=>a+(id==null?0:CF(i).tot),0)||1, effP=princ.filter((i)=>i<n&&sess[i]!=null).reduce((a,i)=>a+CF(i).tot,0);
 const segs=[{nm:'Calent.',mn:10,k:'w'}].concat(Array.from({length:n},(_,i)=>({nm:'T'+(i+1),mn:CF(i).tot,k:princ.indexOf(i)>=0?'p':'t',e:sess[i]==null}))).concat([{nm:'Calma',mn:5,k:'w'}]);
 const tline=segs.map((s)=>{const fx=s.k==='w'?'flex:none;width:58px':`flex:${s.mn} 1 0;min-width:0`, P=s.k==='p';
