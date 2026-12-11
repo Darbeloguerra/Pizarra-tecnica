@@ -6,7 +6,10 @@ export const LINES = [
   ["PT", "Porteros"], ["LAT", "Laterales"], ["CT", "Centrales"], ["MC", "Mediocentros"], ["EXT", "Extremos"], ["DEL", "Delanteros"],
 ];
 export const emptyTeam = (id) => ({ id: id || "eq" + Date.now(), name: "", abbr: "", cat: "", when: "", crest: "", color1: "#0B6B45", color2: "#14231B", players: [] });
-const clean = (t) => ({ ...emptyTeam(t && t.id), ...t, players: Array.isArray(t && t.players) ? t.players : [] });
+// El número interno "d" solo identifica al jugador (no es un dorsal y no se muestra); se asigna solo y es único.
+export const nextPid = (players) => players.reduce((m, p) => Math.max(m, Number(p.d) || 0), 0) + 1;
+const withIds = (players) => { const seen = new Set(); const out = []; players.forEach((p) => { let d = Number(p.d); if (!Number.isInteger(d) || d < 1 || seen.has(d)) { d = nextPid(out.concat(Array.from(seen).map((x) => ({ d: x })))); } seen.add(d); out.push({ ...p, d }); }); return out; };
+const clean = (t) => ({ ...emptyTeam(t && t.id), ...t, players: withIds(Array.isArray(t && t.players) ? t.players : []) });
 // Estado: { teams: [equipo...], activeId }. Cada equipo tiene su propia plantilla, escudo y colores.
 export function loadTeams() {
   try {
@@ -37,6 +40,6 @@ export const abbrOf = (t) => {
   if (!w.length) return "";
   return (w.length > 1 ? w.map((x) => x[0]).join("") : w[0].slice(0, 3)).slice(0, 5).toUpperCase();
 };
-// Formato que lee la hoja: [dorsal, nombre, línea, estado, motivo]. Todos empiezan disponibles; el estado se ajusta en cada sesión.
+// Formato que lee la hoja: [id interno, nombre, línea, estado, motivo]. Todos empiezan disponibles; el estado se ajusta en cada sesión.
 export const playersForSheet = (t) => t.players.map((p) => [Number(p.d), p.name, p.line, "d", ""]);
 export const clubForSheet = (t) => ({ abbr: abbrOf(t), name: t.name, cat: t.cat, when: t.when, crest: t.crest || "", color1: t.color1, color2: t.color2 });
