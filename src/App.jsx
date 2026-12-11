@@ -29,6 +29,10 @@ import SketchShell from "./components/shell/SketchShell.jsx";
 import { useViewportHeight, useBox, fitSize } from "./core/useFit.js";
 import { cleanClass } from "./calc/classification.js";
 import LibraryPage from "./components/shell/LibraryPage.jsx";
+import SessionStudio from "./session/SessionStudio.jsx";
+import { loadSessions, saveSessions } from "./session/sessionStore.js";
+import TeamPage from "./team/TeamPage.jsx";
+import { loadTeam, saveTeam, teamComplete } from "./team/teamStore.js";
 import { CloseTabDialog, NewTaskDialog, SaveDialog, TextDialog, PosDialog, SettingsDialog, PngDialog, GifDialog, RoleDialog } from "./components/shell/Dialogs.jsx";
 const migratePens = (arr) => (arr || []).map((q) => (q.type ? q : { id: q.id, type: "free", pts: q.pts, col: q.color }));
 
@@ -158,6 +162,18 @@ export default function EIIEditor() {
   const [libraryLoaded, setLibraryLoaded] = useState(false);
   const [libraryLoadError, setLibraryLoadError] = useState(false);
   const [showLibrary, setShowLibrary] = useState(false);
+  // Hoja de sesión: su estado vive aquí para no perderlo al ir a la biblioteca de tareas a elegir una.
+  const [showSession, setShowSession] = useState(false);
+  const [studio, setStudio] = useState({});
+  const [sessions, setSessionsRaw] = useState(loadSessions);
+  const [pickCtx, setPickCtx] = useState(null);
+  // Crea tu equipo: club, escudo, colores y plantilla (la hoja de sesión los lee de aquí).
+  const [showTeam, setShowTeam] = useState(false);
+  const [team, setTeamRaw] = useState(loadTeam);
+  const setTeam = (t) => { saveTeam(t); setTeamRaw(t); };
+  const openSession = () => { setShowSession(true); if (!teamComplete(team)) setShowTeam(true); };
+  const studioApi = useRef(null);
+  const updateSessions = (list) => { saveSessions(list); setSessionsRaw(list); };
   const [showSaveForm, setShowSaveForm] = useState(false);
   const [renamingTaskId, setRenamingTaskId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
@@ -1777,13 +1793,42 @@ export default function EIIEditor() {
     toast: { on: !!toastMsg, t: toastMsg },
   };
   const acctBtn = { display: "block", width: "100%", textAlign: "left", padding: "9px 10px", border: 0, background: "transparent", fontSize: 13, color: "#0F172A", borderRadius: 8, cursor: "pointer" };
+  if (showTeam) {
+    return (
+      <>
+        <TeamPage team={team} setTeam={setTeam} initials={initials} needed={showSession}
+          onBack={() => { setShowTeam(false); if (showSession && !teamComplete(team)) setShowSession(false); }} />
+        {showUserAdmin && <UserAdminModal {...auth} />}
+      </>
+    );
+  }
   if (showLibrary) {
     return (
       <>
         <LibraryPage
           library={library} loaded={libraryLoaded} loadError={libraryLoadError} error={libError} thresholds={thresholds} initials={initials}
           onRetry={reloadLibrary} onOpen={openTask} onRename={renameTask} onClassify={classifyTask} onDelete={deleteTask}
-          onBack={() => setShowLibrary(false)} onNew={() => { if (newTab()) setShowLibrary(false); }}
+          onBack={() => { setPickCtx(null); setShowLibrary(false); }} onNew={() => { if (newTab()) { setShowSession(false); setShowLibrary(false); } }}
+          backLabel={showSession ? "Volver a la sesión" : undefined}
+          sessionsCount={sessions.length}
+          onSessions={() => { setShowLibrary(false); setStudio((p) => ({ ...p, libOpen: true })); openSession(); }}
+          pick={pickCtx ? {
+            slot: pickCtx.slot, label: "T" + (pickCtx.slot + 1), current: studio.sess || [],
+            onPick: (t) => { if (studioApi.current) studioApi.current.choose(pickCtx.slot, t.id); setStudio((p) => ({ ...p, tab: "tareas" })); setPickCtx(null); setShowLibrary(false); },
+          } : undefined}
+        />
+        {showUserAdmin && <UserAdminModal {...auth} />}
+      </>
+    );
+  }
+  if (showSession) {
+    return (
+      <>
+        <SessionStudio
+          library={library} thresholds={thresholds} team={team} st={studio} setSt={setStudio} sessions={sessions} setSessions={updateSessions} apiRef={studioApi}
+          onOpenPick={(slot) => { setPickCtx({ slot }); setShowLibrary(true); }}
+          onGoTasks={() => setShowLibrary(true)}
+          onExit={() => setShowSession(false)}
         />
         {showUserAdmin && <UserAdminModal {...auth} />}
       </>
@@ -2244,6 +2289,8 @@ export default function EIIEditor() {
         <div style={{ position: "fixed", top: 56, right: 14, zIndex: 70, width: 220, background: "#fff", border: "1px solid #E2E4DE", borderRadius: 12, boxShadow: "0 14px 40px rgba(15,23,42,.22)", padding: 8, fontFamily: "Inter, sans-serif" }}>
           <div style={{ padding: "6px 10px 8px", fontSize: 13, fontWeight: 600, color: "#0F172A", borderBottom: "1px solid #E2E4DE" }}>{authedUser?.name}</div>
           {authedUser?.isAdmin && <button type="button" onClick={() => { setAcctOpen(false); setShowUserAdmin(true); }} style={acctBtn}>Usuarios y PIN</button>}
+          <button type="button" onClick={() => { setAcctOpen(false); openSession(); }} style={acctBtn}>Hoja de sesión</button>
+          <button type="button" onClick={() => { setAcctOpen(false); setShowTeam(true); }} style={acctBtn}>Crea tu equipo</button>
           <button type="button" onClick={() => { setAcctOpen(false); setShowSettings(true); }} style={acctBtn}>Umbrales HSR / Sprint</button>
           <button type="button" onClick={() => setAuthedUser(null)} style={{ ...acctBtn, color: "#9F1239" }}>Salir</button>
         </div>
