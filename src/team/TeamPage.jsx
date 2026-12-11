@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { LINES, abbrOf, emptyTeam, nextPid, teamComplete } from "./teamStore.js";
+import { LINES, STATES, abbrOf, emptyTeam, nextPid, teamComplete } from "./teamStore.js";
 
 // Módulo "Crea tu equipo": datos del club, escudo, colores y plantilla. La hoja de sesión lee de aquí.
 const F = "Inter, system-ui, sans-serif";
@@ -157,6 +157,7 @@ export default function TeamPage({ state, onChange, onDeleteTeam, onBack, initia
 
         <section style={card}>
           <h2 style={h2}>Plantilla · {team.players.length} {team.players.length === 1 ? "jugador" : "jugadores"}</h2>
+          <span style={{ fontSize: 12, color: "#566070", marginTop: -6 }}>El estado de cada jugador (disponible, parcial, fuera, lesión) se guarda aquí y permanece. En cada sesión puedes cambiarlo solo para esa sesión.</span>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end" }}>
             <label style={lab}>Nombre<input style={inp} value={nn} onChange={(e) => setNn(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addPlayer()} placeholder="Nombre y apellidos" /></label>
             <label style={{ ...lab, flex: "0 1 180px" }}>Línea<select style={inp} value={nl} onChange={(e) => setNl(e.target.value)}>{LINES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
@@ -169,13 +170,25 @@ export default function TeamPage({ state, onChange, onDeleteTeam, onBack, initia
             return (
               <div key={lk} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: ".12em", color: G }}>{ll.toUpperCase()} · {rows.length}</span>
-                {rows.map(({ p, i }) => (
-                  <div key={p.d} style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                    <input style={{ ...inp, height: 36, flex: 1 }} value={p.name} onChange={(e) => editPlayer(i, { name: e.target.value })} />
-                    <select style={{ ...inp, height: 36, width: 150 }} value={p.line} onChange={(e) => editPlayer(i, { line: e.target.value })}>{LINES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-                    <button type="button" aria-label="Quitar jugador" onClick={() => set({ players: team.players.filter((_, k) => k !== i) })} style={{ ...tl, width: 36, height: 36, padding: 0, justifyContent: "center", color: "#9F1239" }}>✕</button>
+                {rows.map(({ p, i }) => {
+                  const cur = ["d", "p", "f", "l"].includes(p.s) ? p.s : "d";
+                  const COL = { d: ["#16a34a", "#E6F6EC"], p: ["#F59E0B", "#FEF3DC"], f: ["#8A93A8", "#EEF0F4"], l: ["#DC2626", "#FDE7E7"] };
+                  return (
+                  <div key={p.d} style={{ display: "flex", flexDirection: "column", gap: 5, paddingBottom: 8, borderBottom: "1px solid #EEF0EA" }}>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <input style={{ ...inp, height: 36, flex: 1 }} value={p.name} onChange={(e) => editPlayer(i, { name: e.target.value })} />
+                      <select style={{ ...inp, height: 36, width: 150 }} value={p.line} onChange={(e) => editPlayer(i, { line: e.target.value })}>{LINES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+                      <button type="button" aria-label="Quitar jugador" onClick={() => set({ players: team.players.filter((_, k) => k !== i) })} style={{ ...tl, width: 36, height: 36, padding: 0, justifyContent: "center", color: "#9F1239" }}>✕</button>
+                    </div>
+                    <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                      {STATES.map(([k, l]) => (
+                        <button key={k} type="button" onClick={() => editPlayer(i, k === "d" ? { s: "d", why: "" } : { s: k })} style={{ height: 30, padding: "0 12px", borderRadius: 8, border: "1.5px solid " + (cur === k ? COL[k][0] : "#E2E4DE"), background: cur === k ? COL[k][1] : "#fff", color: cur === k ? "#0F172A" : "#566070", fontWeight: 700, fontSize: 12, fontFamily: F, cursor: "pointer" }}>{l}</button>
+                      ))}
+                      {cur !== "d" && <input style={{ ...inp, height: 30, flex: 1, minWidth: 140, fontSize: 14 }} value={p.why || ""} onChange={(e) => editPlayer(i, { why: e.target.value })} placeholder="Motivo (opcional)" />}
+                    </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             );
           })}
