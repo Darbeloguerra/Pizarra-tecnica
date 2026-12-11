@@ -38,7 +38,7 @@ function preview(task, thresholds) {
   };
 }
 
-export default function LibraryPage({ library, loaded, loadError, error, thresholds, initials, onRetry, onOpen, onRename, onDelete, onClassify, onBack, onNew, pick, backLabel, sessionsCount, onSessions }) {
+export default function LibraryPage({ library, loaded, loadError, error, thresholds, initials, onRetry, onOpen, onRename, onDelete, onClassify, onBack, onNew, pick, backLabel, sessionsCount, onSessions, onHome }) {
   const [query, setQuery] = useState("");
   const [demand, setDemand] = useState("all");
   const [min, setMin] = useState("");
@@ -65,6 +65,7 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
           </div>
         </div>
         <div style={{ marginLeft: "auto", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+          {onHome && !pick && <button type="button" onClick={onHome} style={tl}>Inicio</button>}
           <button type="button" onClick={onBack} style={tl}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>{backLabel || "Volver al editor"}</button>
           <div style={{ width: 40, height: 40, borderRadius: "50%", background: "#101828", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 600 }} aria-label="Sesión iniciada">{initials}</div>
         </div>
