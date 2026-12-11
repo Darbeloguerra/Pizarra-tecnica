@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { LINES, abbrOf, teamComplete } from "./teamStore.js";
+import { useEffect, useRef, useState } from "react";
+import { LINES, abbrOf, emptyTeam, teamComplete } from "./teamStore.js";
 
 // Módulo "Crea tu equipo": datos del club, escudo, colores y plantilla. La hoja de sesión lee de aquí.
 const F = "Inter, system-ui, sans-serif";
@@ -33,7 +33,25 @@ function shrinkImage(file) {
   });
 }
 
-export default function TeamPage({ team, setTeam, onBack, initials, needed }) {
+export default function TeamPage({ state, onChange, onDeleteTeam, onBack, initials, needed }) {
+  const [editId, setEditId] = useState(state.activeId || (state.teams[0] && state.teams[0].id) || null);
+  const [confirmDel, setConfirmDel] = useState(false);
+  // Sin equipos: se crea uno vacío para empezar a rellenarlo.
+  useEffect(() => {
+    if (!state.teams.length) { const t = emptyTeam(); onChange({ teams: [t], activeId: t.id }); setEditId(t.id); }
+  }, [state.teams.length]);
+  const team = state.teams.find((t) => t.id === editId) || state.teams[0] || emptyTeam("tmp");
+  const setTeam = (t) => onChange({ ...state, teams: state.teams.map((x) => (x.id === t.id ? t : x)) });
+  const isActive = state.activeId === team.id;
+  const newTeam = () => { const t = emptyTeam(); onChange({ teams: [...state.teams, t], activeId: state.activeId || t.id }); setEditId(t.id); setConfirmDel(false); };
+  const useTeam = () => onChange({ ...state, activeId: team.id });
+  const del = () => {
+    if (!confirmDel) return setConfirmDel(true);
+    const rest = state.teams.filter((t) => t.id !== team.id);
+    onDeleteTeam(team.id);
+    onChange({ teams: rest, activeId: state.activeId === team.id ? (rest[0] ? rest[0].id : null) : state.activeId });
+    setEditId(rest[0] ? rest[0].id : null); setConfirmDel(false);
+  };
   const fileRef = useRef(null);
   const [msg, setMsg] = useState("");
   const [nd, setNd] = useState("");
@@ -65,8 +83,9 @@ export default function TeamPage({ team, setTeam, onBack, initials, needed }) {
     if (!f) return;
     try { set({ crest: await shrinkImage(f) }); setMsg(""); } catch (err) { setMsg(err.message); }
   };
-  const ok = teamComplete(team);
+  const ok = teamComplete(state.teams.find((t) => t.id === state.activeId));
   const abbr = abbrOf(team);
+  if (!state.teams.length) return null;
   return (
     <div style={{ minHeight: "100vh", background: "#F3F4F1", fontFamily: F, color: "#0F172A", display: "flex", flexDirection: "column" }}>
       <header style={{ background: "#fff", borderBottom: "1px solid #E2E4DE", padding: "12px 24px", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 16 }}>
@@ -82,13 +101,36 @@ export default function TeamPage({ team, setTeam, onBack, initials, needed }) {
       <main style={{ padding: "28px 24px 40px", display: "flex", flexDirection: "column", gap: 16, maxWidth: 1100, width: "100%", boxSizing: "border-box", margin: "0 auto" }}>
         <div>
           <h1 style={{ margin: 0, fontFamily: SG, fontSize: 32, fontWeight: 700, letterSpacing: "-0.02em" }}>Crea tu equipo</h1>
-          <span style={{ fontSize: 14, color: "#566070" }}>Estos datos se guardan solos y la hoja de sesión los usa para la cabecera, los colores y la plantilla.</span>
+          <span style={{ fontSize: 14, color: "#566070" }}>Cada equipo tiene su propio escudo, colores y plantilla. El equipo activo es el que usan las sesiones.</span>
         </div>
+        <section style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+          {state.teams.map((t) => {
+            const on = t.id === team.id;
+            return (
+              <button key={t.id} type="button" onClick={() => { setEditId(t.id); setConfirmDel(false); }} style={{ ...tl, height: 52, borderColor: on ? G : "#E2E4DE", borderWidth: 1.5, background: on ? "#E4F2EA" : "#fff", fontWeight: 700 }}>
+                <span style={{ width: 32, height: 32, borderRadius: "50%", border: "2px solid " + t.color1, color: t.color2, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 800, background: "#fff", flex: "none" }}>
+                  {t.crest ? <img src={t.crest} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : abbrOf(t) || "?"}
+                </span>
+                <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", lineHeight: 1.2 }}>
+                  <span>{t.name || "Equipo sin nombre"}</span>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: t.id === state.activeId ? G : "#566070" }}>{t.id === state.activeId ? "● Equipo activo" : t.players.length + " jug."}</span>
+                </span>
+              </button>
+            );
+          })}
+          <button type="button" onClick={newTeam} style={{ ...tl, height: 52, borderStyle: "dashed", color: G, fontWeight: 700 }}>＋ Nuevo equipo</button>
+        </section>
         {needed && !ok && <div style={{ padding: "10px 14px", borderRadius: 10, background: "#FEF3C7", color: "#92400E", fontSize: 13, fontWeight: 600 }}>Para usar la hoja de sesión hace falta el nombre del club y al menos un jugador.</div>}
         {msg && <div style={{ padding: "10px 14px", borderRadius: 10, background: "#FFE4E6", color: "#9F1239", fontSize: 13 }}>{msg}</div>}
 
         <section style={card}>
-          <h2 style={h2}>Club</h2>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+            <h2 style={h2}>Club</h2>
+            <span style={{ flex: 1 }} />
+            {!isActive && <button type="button" onClick={useTeam} style={{ ...tl, background: G, borderColor: G, color: "#fff", fontWeight: 600 }}>Usar este equipo</button>}
+            {isActive && <span style={{ fontSize: 12, fontWeight: 800, color: G }}>● EQUIPO ACTIVO</span>}
+            <button type="button" onClick={del} style={{ ...tl, color: "#9F1239" }}>{confirmDel ? "Confirmar: se borran también sus sesiones" : "Eliminar equipo"}</button>
+          </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
             <label style={lab}>Nombre del club *<input style={inp} value={team.name} onChange={(e) => set({ name: e.target.value })} placeholder="Nombre del club" /></label>
             <label style={{ ...lab, flex: "0 1 140px" }}>Siglas<input style={inp} value={team.abbr} maxLength={5} onChange={(e) => set({ abbr: e.target.value })} placeholder={abbr || "Automáticas"} /></label>
