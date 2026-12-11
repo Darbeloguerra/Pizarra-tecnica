@@ -122,7 +122,7 @@ if(P.ok){ P.rows.forEach((r)=>{ const cells=[];
     const f=fieldOf(o,bw-3,bh-3,dm,j);
     // listas de jugadores por equipo
     const V=g.V, rh=V.row;
-    const rowsOf=(tm)=>o.slots[tm].map((_,k)=>{const d=o.asg[tm][k],p=byD[d]; return {d:d==null?'–':String(d),nm:d==null?'sin asignar':short(p.name),pos:o.posOn?(o.slots[tm][k]||''):'',hasPos:true,
+    const rowsOf=(tm)=>o.slots[tm].map((_,k)=>{const d=o.asg[tm][k],p=byD[d]; return {d:'',nm:d==null?'sin asignar':short(p.name),pos:o.posOn?(o.slots[tm][k]||''):'',hasPos:true,
         rst:`display:flex;align-items:center;gap:4px;height:${rh}px`,
         dst:`flex:none;width:${rh-1}px;height:${rh-1}px;border-radius:50%;box-sizing:border-box;background:${d==null?'#fff':CT(l,tm).c};border:${d==null?'1px dashed #A3ADA6':'1px solid '+INK};color:${d==null?'#8A938D':CT(l,tm).t};font-size:${(rh-5).toFixed(1)}px;font-weight:800;display:flex;align-items:center;justify-content:center;line-height:1`,
         nst:`flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:${(rh-3).toFixed(1)}px;font-weight:${d==null?400:600};color:${d==null?'#A3ADA6':INK};${d==null?'font-style:italic;':''}`,
@@ -166,7 +166,7 @@ const sections=LINES.map((ln)=>{ const pl=players.filter((p)=>p.line===ln).sort(
       const can=!des[i]&&!TO[i].empty&&okP(p), ORD=[null,'y','r','c','k'];
       dots.push({st:`flex:none;width:9px;height:9px;border-radius:50%;box-sizing:border-box;${tm?`background:${CT(TO[i].l,tm).c};border:1px solid ${INK}`:'background:#fff;border:1px solid #CBD3CD'};${can?'cursor:pointer':''}`,
         cyc:()=>{ if(!can) return; const nx=ORD[(ORD.indexOf(tm)+1)%5]; const na=mkAll.map((o)=>({...o})); if(nx) na[i][p.d]=nx; else delete na[i][p.d]; set({mk:na}); }}); }
-    return {dot:stDot(p.s,9), cyc:()=>setStatus(p.d,NEXT[p.s]), d:String(p.d), nm:short(p.name), why:off&&p.why?p.why:'', hasWhy:off&&!!p.why, dots,
+    return {dot:stDot(p.s,9), cyc:()=>setStatus(p.d,NEXT[p.s]), nm:short(p.name), why:off&&p.why?p.why:'', hasWhy:off&&!!p.why, dots,
       rst:`display:flex;align-items:center;gap:5px;flex:1;min-height:17px;${off?'opacity:.75':''}`, dst:`flex:none;width:16px;text-align:right;font-size:9.5px;font-weight:700;color:${off?'#8A938D':D2};font-variant-numeric:tabular-nums`,
       nst:`flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:${orient==='h'?10.5:10}px;font-weight:600;color:${off?'#8A938D':INK}`}; });
   const nav=pl.filter((p)=>p.s==='d'||p.s==='p').length;
@@ -376,7 +376,7 @@ const groups=TEAMS.map((tm)=>{
     const lst=players.slice().sort((a,b)=>scorePlayer(a,tm,pz,cur.posOn)-scorePlayer(b,tm,pz,cur.posOn)||LORD[a.line]-LORD[b.line]||a.d-b.d);
     const opts=[{v:'',l:'— Sin asignar —',sel:curD==null,dis:false}].concat(lst.map((p)=>{ const busy=used[p.d]!=null&&p.d!==curD, off=!okP(p);
       const sug=(cur.posOn&&pz&&p.line===pz)||(tm==='k'&&p.line==='PT');
-      return {v:String(p.d),l:`${sug?'★ ':''}${p.d} · ${short(p.name)} · ${p.line}${off?' ('+SNAME[p.s].toLowerCase()+')':(p.s==='p'?' (parcial)':'')}${busy?' · ya en la tarea':''}`,sel:p.d===curD,dis:busy||off}; }));
+      return {v:String(p.d),l:`${sug?'★ ':''}${short(p.name)} · ${p.line}${off?' ('+SNAME[p.s].toLowerCase()+')':(p.s==='p'?' (parcial)':'')}${busy?' · ya en la tarea':''}`,sel:p.d===curD,dis:busy||off}; }));
     return {lab:cur.posOn&&pz?pz:(tm==='k'?'POR':'#'+(k+1)), opts, onSel:(e)=>setAsg(tm,k,e.target.value===''?null:Number(e.target.value)),
       lst:`width:44px;flex:none;font-size:10.5px;font-weight:800;color:${D2};text-align:center;border:1px solid ${D2};border-radius:6px;padding:3px 0;background:${SOFT}`,
       sst:`flex:1;min-width:0;height:30px;border-radius:8px;border:1.5px solid ${curD==null?BD:INK};background:#fff;font-size:12px;font-family:${FONT};color:${INK};padding:0 6px`}; });
@@ -403,7 +403,7 @@ const filled=TEAMS.reduce((a,tm)=>a+cur.asg[tm].filter((d)=>d!=null).length,0), 
 const equipoNote=cur.des?'La hoja muestra la lista con nombre y equipo.':'La hoja no muestra la lista; los equipos se ven en los puntos de la plantilla.';
 const desBtn={l:cur.des?'✓ Lista de equipos en la hoja':'Mostrar lista de equipos en la hoja',st:`width:100%;height:34px;border-radius:9px;border:1.5px solid ${cur.des?D2:BD};background:${cur.des?SOFT:'#fff'};color:${cur.des?D2:INK};font-weight:800;font-size:12px;font-family:${FONT};cursor:pointer`,pick:()=>{ const nd=des.slice(); nd[sel]=!nd[sel]; tryCfg({n,princ,des:nd,orient}); }};
 // ---------- plantilla
-const plRows=players.slice().sort((a,b)=>LORD[a.line]-LORD[b.line]||a.d-b.d).map((p)=>({d:String(p.d),nm:p.name,line:p.line,
+const plRows=players.slice().sort((a,b)=>LORD[a.line]-LORD[b.line]||a.d-b.d).map((p)=>({nm:p.name,line:p.line,
   btns:['d','p','f','l'].map((s)=>({l:s==='d'?'Disp.':s==='p'?'Parc.':s==='f'?'Fuera':'Lesión',pick:()=>setStatus(p.d,s),st:`flex:1;height:26px;border-radius:7px;border:1.5px solid ${p.s===s?(s==='d'?'#16a34a':s==='p'?'#F59E0B':s==='f'?'#8A93A8':'#DC2626'):BD};background:${p.s===s?(s==='d'?'#E6F6EC':s==='p'?'#FEF3DC':s==='f'?'#EEF0F4':'#FDE7E7'):'#fff'};color:${p.s===s?INK:MUT};font-weight:700;font-size:10px;font-family:${FONT};cursor:pointer`})),
   dot:stDot(p.s,9)}));
 return {
