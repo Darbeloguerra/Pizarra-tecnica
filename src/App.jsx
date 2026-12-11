@@ -32,6 +32,7 @@ import SessionStudio from "./session/SessionStudio.jsx";
 import { loadSessions, saveSessions } from "./session/sessionStore.js";
 import TeamPage from "./team/TeamPage.jsx";
 import HomePage from "./home/HomePage.jsx";
+import useCloudSync from "./lib/useCloudSync.js";
 import { loadTeams, saveTeams, activeTeam, teamComplete } from "./team/teamStore.js";
 import { CloseTabDialog, NewTaskDialog, SaveDialog, TextDialog, PosDialog, SettingsDialog, PngDialog, GifDialog, RoleDialog } from "./components/shell/Dialogs.jsx";
 const migratePens = (arr) => (arr || []).map((q) => (q.type ? q : { id: q.id, type: "free", pts: q.pts, col: q.color }));
@@ -183,6 +184,13 @@ export default function EIIEditor() {
   // Inicio: primera pantalla tras entrar. Las sesiones se guardan por equipo.
   const [showHome, setShowHome] = useState(true);
   useEffect(() => { if (!authedUser) setShowHome(true); }, [authedUser]);
+  useCloudSync({
+    enabled: !!authedUser,
+    teams: teamsState,
+    setTeams: (list) => setTeamsStateRaw((cur) => { const st = { teams: list, activeId: list.some((t) => t.id === cur.activeId) ? cur.activeId : (list[0] ? list[0].id : null) }; saveTeams(st); return st; }),
+    sessions: allSessions,
+    setSessions: (list) => { saveSessions(list); setAllSessions(list); },
+  });
   const sessions = allSessions.filter((x) => x.teamId === teamsState.activeId);
   const updateSessions = (list) => {
     const next = [...allSessions.filter((x) => x.teamId !== teamsState.activeId), ...list.map((x) => ({ ...x, teamId: teamsState.activeId }))];
