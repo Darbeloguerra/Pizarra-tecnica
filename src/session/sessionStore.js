@@ -4,7 +4,8 @@ const KEY = "pizarra.sesiones.v1";
 export function loadSessions() {
   try {
     const a = JSON.parse(localStorage.getItem(KEY) || "[]");
-    return Array.isArray(a) ? a : [];
+    // Las sesiones guardadas antes de existir varios equipos pasan al equipo "eq1".
+    return Array.isArray(a) ? a.map((r) => ({ ...r, teamId: r.teamId || "eq1" })) : [];
   } catch (e) {
     return [];
   }
