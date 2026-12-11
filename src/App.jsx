@@ -32,7 +32,8 @@ import LibraryPage from "./components/shell/LibraryPage.jsx";
 import SessionStudio from "./session/SessionStudio.jsx";
 import { loadSessions, saveSessions } from "./session/sessionStore.js";
 import TeamPage from "./team/TeamPage.jsx";
-import { loadTeam, saveTeam, teamComplete } from "./team/teamStore.js";
+import HomePage from "./home/HomePage.jsx";
+import { loadTeams, saveTeams, activeTeam, teamComplete } from "./team/teamStore.js";
 import { CloseTabDialog, NewTaskDialog, SaveDialog, TextDialog, PosDialog, SettingsDialog, PngDialog, GifDialog, RoleDialog } from "./components/shell/Dialogs.jsx";
 const migratePens = (arr) => (arr || []).map((q) => (q.type ? q : { id: q.id, type: "free", pts: q.pts, col: q.color }));
 
@@ -165,15 +166,25 @@ export default function EIIEditor() {
   // Hoja de sesión: su estado vive aquí para no perderlo al ir a la biblioteca de tareas a elegir una.
   const [showSession, setShowSession] = useState(false);
   const [studio, setStudio] = useState({});
-  const [sessions, setSessionsRaw] = useState(loadSessions);
+  const [allSessions, setAllSessions] = useState(loadSessions);
   const [pickCtx, setPickCtx] = useState(null);
   // Crea tu equipo: club, escudo, colores y plantilla (la hoja de sesión los lee de aquí).
   const [showTeam, setShowTeam] = useState(false);
-  const [team, setTeamRaw] = useState(loadTeam);
-  const setTeam = (t) => { saveTeam(t); setTeamRaw(t); };
-  const openSession = () => { setShowSession(true); if (!teamComplete(team)) setShowTeam(true); };
+  const [teamsState, setTeamsStateRaw] = useState(loadTeams);
+  const setTeamsState = (st) => { saveTeams(st); setTeamsStateRaw(st); };
+  const team = activeTeam(teamsState);
+  // Inicio: primera pantalla tras entrar. Las sesiones se guardan por equipo.
+  const [showHome, setShowHome] = useState(true);
+  useEffect(() => { if (!authedUser) setShowHome(true); }, [authedUser]);
+  const sessions = allSessions.filter((x) => x.teamId === teamsState.activeId);
+  const updateSessions = (list) => {
+    const next = [...allSessions.filter((x) => x.teamId !== teamsState.activeId), ...list.map((x) => ({ ...x, teamId: teamsState.activeId }))];
+    saveSessions(next); setAllSessions(next);
+  };
+  const selectTeam = (id) => { setTeamsState({ ...teamsState, activeId: id }); setStudio({}); };
+  const openSession = () => { setShowHome(false); setShowSession(true); };
+  const goHome = () => { setShowSession(false); setShowLibrary(false); setShowTeam(false); setPickCtx(null); setShowHome(true); };
   const studioApi = useRef(null);
-  const updateSessions = (list) => { saveSessions(list); setSessionsRaw(list); };
   const [showSaveForm, setShowSaveForm] = useState(false);
   const [renamingTaskId, setRenamingTaskId] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
@@ -1793,10 +1804,12 @@ export default function EIIEditor() {
     toast: { on: !!toastMsg, t: toastMsg },
   };
   const acctBtn = { display: "block", width: "100%", textAlign: "left", padding: "9px 10px", border: 0, background: "transparent", fontSize: 13, color: "#0F172A", borderRadius: 8, cursor: "pointer" };
-  if (showTeam) {
+  if (showTeam || (showSession && !teamComplete(team))) {
     return (
       <>
-        <TeamPage team={team} setTeam={setTeam} initials={initials} needed={showSession}
+        <TeamPage state={teamsState} onChange={(st) => { if (st.activeId !== teamsState.activeId) setStudio({}); setTeamsState(st); }}
+          onDeleteTeam={(id) => { const next = allSessions.filter((x) => x.teamId !== id); saveSessions(next); setAllSessions(next); setStudio({}); }}
+          initials={initials} needed={showSession}
           onBack={() => { setShowTeam(false); if (showSession && !teamComplete(team)) setShowSession(false); }} />
         {showUserAdmin && <UserAdminModal {...auth} />}
       </>
@@ -1807,8 +1820,9 @@ export default function EIIEditor() {
       <>
         <LibraryPage
           library={library} loaded={libraryLoaded} loadError={libraryLoadError} error={libError} thresholds={thresholds} initials={initials}
-          onRetry={reloadLibrary} onOpen={openTask} onRename={renameTask} onClassify={classifyTask} onDelete={deleteTask}
-          onBack={() => { setPickCtx(null); setShowLibrary(false); }} onNew={() => { if (newTab()) { setShowSession(false); setShowLibrary(false); } }}
+          onRetry={reloadLibrary} onOpen={(t) => { setShowHome(false); setShowSession(false); openTask(t); }} onRename={renameTask} onClassify={classifyTask} onDelete={deleteTask}
+          onBack={() => { setPickCtx(null); setShowLibrary(false); }} onNew={() => { if (newTab()) { setShowHome(false); setShowSession(false); setShowLibrary(false); } }}
+          onHome={goHome}
           backLabel={showSession ? "Volver a la sesión" : undefined}
           sessionsCount={sessions.length}
           onSessions={() => { setShowLibrary(false); setStudio((p) => ({ ...p, libOpen: true })); openSession(); }}
@@ -1828,8 +1842,20 @@ export default function EIIEditor() {
           library={library} thresholds={thresholds} team={team} st={studio} setSt={setStudio} sessions={sessions} setSessions={updateSessions} apiRef={studioApi}
           onOpenPick={(slot) => { setPickCtx({ slot }); setShowLibrary(true); }}
           onGoTasks={() => setShowLibrary(true)}
-          onExit={() => setShowSession(false)}
+          onGoTeams={() => setShowTeam(true)}
+          onExit={goHome}
         />
+        {showUserAdmin && <UserAdminModal {...auth} />}
+      </>
+    );
+  }
+  if (showHome) {
+    return (
+      <>
+        <HomePage initials={initials} userName={authedUser?.name} isAdmin={!!authedUser?.isAdmin} onAdmin={() => setShowUserAdmin(true)} onLogout={() => setAuthedUser(null)}
+          teams={teamsState.teams} activeId={teamsState.activeId} onSelectTeam={selectTeam}
+          counts={{ tasks: library.length, sessions: sessions.length }}
+          go={{ library: () => setShowLibrary(true), editor: () => setShowHome(false), teams: () => setShowTeam(true), sessions: openSession }} />
         {showUserAdmin && <UserAdminModal {...auth} />}
       </>
     );
@@ -2291,6 +2317,7 @@ export default function EIIEditor() {
           {authedUser?.isAdmin && <button type="button" onClick={() => { setAcctOpen(false); setShowUserAdmin(true); }} style={acctBtn}>Usuarios y PIN</button>}
           <button type="button" onClick={() => { setAcctOpen(false); openSession(); }} style={acctBtn}>Hoja de sesión</button>
           <button type="button" onClick={() => { setAcctOpen(false); setShowTeam(true); }} style={acctBtn}>Crea tu equipo</button>
+          <button type="button" onClick={() => { setAcctOpen(false); setShowHome(true); }} style={acctBtn}>Inicio</button>
           <button type="button" onClick={() => { setAcctOpen(false); setShowSettings(true); }} style={acctBtn}>Umbrales HSR / Sprint</button>
           <button type="button" onClick={() => setAuthedUser(null)} style={{ ...acctBtn, color: "#9F1239" }}>Salir</button>
         </div>
