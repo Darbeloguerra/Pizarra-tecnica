@@ -40,6 +40,8 @@ export const abbrOf = (t) => {
   if (!w.length) return "";
   return (w.length > 1 ? w.map((x) => x[0]).join("") : w[0].slice(0, 3)).slice(0, 5).toUpperCase();
 };
-// Formato que lee la hoja: [id interno, nombre, línea, estado, motivo]. Todos empiezan disponibles; el estado se ajusta en cada sesión.
-export const playersForSheet = (t) => t.players.map((p) => [Number(p.d), p.name, p.line, "d", ""]);
+// Formato que lee la hoja: [id interno, nombre, línea, estado general del equipo, motivo].
+// El estado general (disponible, parcial, fuera, lesión) se fija aquí, en la ficha del equipo, y permanece. Cada sesión puede cambiarlo solo para ella.
+export const STATES = [["d", "Disp."], ["p", "Parc."], ["f", "Fuera"], ["l", "Lesión"]];
+export const playersForSheet = (t) => t.players.map((p) => [Number(p.d), p.name, p.line, ["d", "p", "f", "l"].includes(p.s) ? p.s : "d", p.why || ""]);
 export const clubForSheet = (t) => ({ abbr: abbrOf(t), name: t.name, cat: t.cat, when: t.when, crest: t.crest || "", color1: t.color1, color2: t.color2 });
