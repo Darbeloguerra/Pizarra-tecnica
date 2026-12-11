@@ -32,15 +32,17 @@ const cfgSt=st.cfg??[];
 const CF=(i)=>{ const base=parseS(LIB(tasks[i])), o=cfgSt[i]||{}; const c={s:o.s??base.s,m:o.m??base.m,p:o.p??base.p}; c.tot=c.s*c.m; return c; };
 const fmtP=(p)=>p<=0?'sin pausa':(p>=60?Math.floor(p/60)+'′'+(p%60?' '+(p%60)+'″':''):p+'″');
 const setCf=(i,k,v)=>{ const na=Array.from({length:6},(_,q)=>({...CF(q)})); na[i][k]=v; set({cfg:na.map((c)=>({s:c.s,m:c.m,p:c.p}))}); };
-const taskObj=(i)=>{const l=LIB(tasks[i]),sl=slotsOf(tasks[i]);return {i,empty:i<sess.length&&sess[i]==null,l,slots:sl.slots,posOn:sl.posOn,asg:asgAll[i],des:des[i]};};
+const rotS=st.rotS??{};
+const rotOf=(id)=>{ if(id==null||id<0||!D.lib[id]) return ''; const v=rotS[id]; return v!=null?(v==='h'?'':v):(D.lib[id].rot||''); };
+const taskObj=(i)=>{const l=LIB(tasks[i]),sl=slotsOf(tasks[i]);return {i,empty:i<sess.length&&sess[i]==null,l,slots:sl.slots,posOn:sl.posOn,asg:asgAll[i],des:des[i],rot:rotOf(tasks[i])};};
 const TO=[0,1,2,3,4,5].map(taskObj);
 // ---------- motor de reparto (simétrico, sin bloqueos)
 const est=(t,fs,w)=>Math.max(1,Math.ceil(t.length*fs*0.56/Math.max(w,1)+0.05));
 const GP=5;
-const LV=[{chips:1,fM:10,fL:10.5,lht:13.3,row:12.5,mF:{L:150,M:86},mW:{L:190,M:112}},
- {chips:0,fM:10,fL:10.5,lht:13.3,row:12.5,mF:{L:140,M:72},mW:{L:170,M:100}},
- {chips:0,fM:9.5,fL:10,lht:12.6,row:11.5,mF:{L:130,M:60},mW:{L:150,M:90}},
- {chips:0,fM:9,fL:9.5,lht:12,row:11,mF:{L:110,M:50},mW:{L:130,M:80}},
+const LV=[{chips:1,fM:10,fL:10.5,lht:13.3,row:12.5,mF:{L:175,M:110},mW:{L:190,M:112}},
+ {chips:0,fM:10,fL:10.5,lht:13.3,row:12.5,mF:{L:160,M:96},mW:{L:170,M:100}},
+ {chips:0,fM:9.5,fL:10,lht:12.6,row:11.5,mF:{L:145,M:84},mW:{L:150,M:90}},
+ {chips:0,fM:9,fL:9.5,lht:12,row:11,mF:{L:125,M:68},mW:{L:130,M:80}},
  {chips:0,fM:8.5,fL:9,lht:11.4,row:10.5,mF:{L:60,M:44},mW:{L:80,M:70}}];
 const comps=(k,maxc)=>{ if(k===0) return [{r:[],imb:0}]; const out=[], seen={};
   for(let r=Math.ceil(k/maxc);r<=k;r++){ const base=Math.floor(k/r), ex=k%r, arr=[]; for(let i=0;i<r;i++) arr.push(base+(i<ex?1:0)); const key=arr.join(); if(!seen[key]){seen[key]=1; out.push({r:arr,imb:Math.max(...arr)-Math.min(...arr)});} }
@@ -92,21 +94,25 @@ const P=plan(n,princ,orient,des);
 // ---------- campo
 const rngOf=(seed)=>{let a=(seed*2654435761)>>>0;return()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296;};};
 const fieldOf=(o,bw,bh,dm,idx)=>{
-  const l=o.l, [x0,y0,aw,ah]=l.area, [ux,uy,uw,uh]=l.view||l.area, ar=bw/bh; let w=Math.max(uw+72,(uh+72)*ar), h=w/ar;
-  const cx=ux+uw/2, cy=uy+uh/2, vx=w<=1110?Math.min(Math.max(cx-w/2,0),1110-w):cx-w/2, vy=h<=740?Math.min(Math.max(cy-h/2,0),740-h):cy-h/2;
+  const l=o.l, [x0,y0,aw,ah]=l.area, ar=bw/bh;
+  // Si la tarea se diseñó en ½ campo (editor girado), se muestra girada igual: 'l' = mitad izquierda, 'r' = mitad derecha.
+  const rot=o.rot||'', tp=(x,y)=>rot==='l'?[740-y,x]:rot==='r'?[y,1110-x]:[x,y], CWd=rot?740:1110, CHd=rot?1110:740;
+  const vw=l.view||l.area, c1=tp(vw[0],vw[1]), c2=tp(vw[0]+vw[2],vw[1]+vw[3]), ux=Math.min(c1[0],c2[0]), uy=Math.min(c1[1],c2[1]), uw=Math.abs(c2[0]-c1[0]), uh=Math.abs(c2[1]-c1[1]);
+  let w=Math.max(uw+72,(uh+72)*ar), h=w/ar;
+  const cx=ux+uw/2, cy=uy+uh/2, vx=w<=CWd?Math.min(Math.max(cx-w/2,0),CWd-w):cx-w/2, vy=h<=CHd?Math.min(Math.max(cy-h/2,0),CHd-h):cy-h/2;
   const kx=bw/w, NT=o.slots.y.length+o.slots.r.length+o.slots.c.length+o.slots.k.length;
   dm=Math.round(Math.max(8,Math.min(dm,Math.sqrt(aw*ah*kx*kx/(Math.max(NT,1)*3.2)))));
   const toks=[], sl=o.slots, as=o.asg, mkn={y:0,r:0,c:0,k:0}; if(!o.des) Object.keys(mkAll[idx]||{}).forEach((d)=>{ const q=mkAll[idx][d]; if(mkn[q]!=null) mkn[q]++; });
   // Un círculo va a color pleno cuando su plaza ya tiene jugador; si no, atenuado. Sin lista de equipos, se cuentan los jugadores marcados de cada color.
   const lab=(tm,k)=>{ const on=o.des?as[tm][k]!=null:k<mkn[tm]; const pz=sl[tm][k]; return {t:(!on&&o.des&&dm>=11&&o.posOn&&pz)?pz:'',on};};
-  const px=(x,y)=>[(x-vx)*kx-dm/2,(y-vy)*kx-dm/2];
+  const px=(x,y)=>{ const q=tp(x,y); return [(q[0]-vx)*kx-dm/2,(q[1]-vy)*kx-dm/2]; };
   const push=(tm,x,y,k,role)=>{const q=px(x,y),lb=lab(tm,k),cc=CT(l,tm); const ring=tm==='k'?RING.k:(role==='defensor'?'#dc2626':'#16a34a');
     const tint=(h)=>{ const m=/^#?([0-9a-f]{6})$/i.exec(h||''); if(!m) return 'rgba(255,255,255,.55)'; const v=parseInt(m[1],16); return `rgba(${v>>16},${(v>>8)&255},${v&255},.4)`; };
     const fill=lb.on?cc.c:tint(cc.c), col=lb.on?cc.t:INK, bord=lb.on?'1px solid '+INK:'1.5px dashed '+INK;
     toks.push({lab:lb.t,st:`position:absolute;left:${q[0].toFixed(1)}px;top:${q[1].toFixed(1)}px;width:${dm}px;height:${dm}px;border-radius:50%;box-sizing:border-box;background:${fill};color:${col};border:${bord};box-shadow:0 0 0 1.6px #fff,0 0 0 3.2px ${lb.on?ring:'#9DB5A6'};display:flex;align-items:center;justify-content:center;font-size:${Math.max(6,dm*0.46).toFixed(1)}px;font-weight:800;line-height:1;font-family:${FONT}`});};
   ['k','y','r','c'].forEach((tm)=>{ (l.pos[tm]||[]).forEach((q,k)=>push(tm,q[0],q[1],k,q[2])); });
   const mid=l.goals[0]&&l.goals[1];
-  return {vb:`${vx.toFixed(0)} ${vy.toFixed(0)} ${w.toFixed(0)} ${h.toFixed(0)}`, ax:x0,ay:y0,aw,ah,
+  return {vb:`${vx.toFixed(0)} ${vy.toFixed(0)} ${w.toFixed(0)} ${h.toFixed(0)}`, tf:rot==='l'?'matrix(0 1 -1 0 740 0)':rot==='r'?'matrix(0 -1 1 0 0 1110)':'', ax:x0,ay:y0,aw,ah,
     g0x:x0-18,g1x:x0+aw,gy:y0+ah/2-38,g0o:l.goals[0]?1:0,g1o:l.goals[1]?1:0,mo:mid?1:0,mid:`M${x0+aw/2} ${y0}v${ah}`,toks,
     box:`position:relative;width:${bw}px;height:${bh}px;flex:none;border-radius:8px;overflow:hidden;background:#D2E6D6;border:1.5px solid ${D2};box-sizing:border-box`};
 };
@@ -294,6 +300,9 @@ const sessRows=sess.map((id,i)=>({has:id!=null,k:'T'+(i+1),ctl:id==null?[]:(()=>
   tot:id==null?'':(CF(i).tot+'′ de tiempo efectivo'),stepB,name:id==null?'Sin elegir':LIB(id).t,meta:id==null?'Abre la biblioteca y elige la tarea':(LIB(id).tipo?LIB(id).tipo+' · ':'')+LIB(id).esp+' m',btxt:id==null?'Abrir biblioteca · elegir tarea':'Abrir biblioteca · cambiar tarea',
   st:`border:1px solid ${BD};border-radius:10px;padding:8px;background:#fff;display:flex;flex-direction:column;gap:7px`,
   kst:`flex:none;width:26px;font-weight:800;font-size:13px;color:${D2}`, nst:'flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25',
+  rotTxt:id==null?'':'Campo: '+(rotS[id]!=null?({h:'horizontal',l:'vertical · izquierda',r:'vertical · derecha'}[rotS[id]]):'automático ('+(rotOf(id)?'vertical':'horizontal')+')'),
+  rot:()=>{ if(id==null) return; const nx={undefined:'h',h:'l',l:'r',r:undefined}[rotS[id]]; const m={...rotS}; if(nx===undefined) delete m[id]; else m[id]=nx; set({rotS:m}); },
+  rst:`flex:1;height:30px;border-radius:8px;border:1.5px solid ${BD};background:#fff;color:${INK};font-weight:700;font-size:11px;font-family:${FONT};cursor:pointer`,
   open:()=>env.openPick(i),up:()=>moveTask(i,-1),dn:()=>moveTask(i,1),
   ust:`width:30px;height:30px;border-radius:7px;border:1.5px solid ${BD};background:#fff;color:${i===0?'#C5CCC7':INK};font-size:12px;font-weight:800;cursor:pointer;font-family:${FONT}`,
   dst:`width:30px;height:30px;border-radius:7px;border:1.5px solid ${BD};background:#fff;color:${i===n-1?'#C5CCC7':INK};font-size:12px;font-weight:800;cursor:pointer;font-family:${FONT}`,
@@ -305,8 +314,8 @@ const meta=st.meta??{mes:'',micro:'',num:'',id:null,estado:'borrador'};
 const metaOk=!!(meta.mes&&meta.micro&&meta.num);
 const sesAll=env.sessions||[];
 const dupOf=(num,id)=>sesAll.find((x)=>x.num===Number(num)&&x.id!==id);
-const snapNow=()=>({orient,sess:sess.slice(),des:des.slice(),princ:princ.slice(),asg:JSON.parse(JSON.stringify(asgAll)),mk:JSON.parse(JSON.stringify(mkAll)),cfg:[0,1,2,3,4,5].map((i)=>{const c=CF(i);return {s:c.s,m:c.m,p:c.p};}),status:{...statusOv},libS:JSON.parse(JSON.stringify(libS))});
-const loadSes=(rec,extra)=>{ const q=rec.snap; set({orient:q.orient,sess:q.sess.slice(),des:q.des.slice(),princ:q.princ.slice(),asg:q.asg?JSON.parse(JSON.stringify(q.asg)):undefined,mk:q.mk?JSON.parse(JSON.stringify(q.mk)):undefined,cfg:q.cfg?q.cfg.map((c)=>({...c})):undefined,status:q.status?{...q.status}:{},libS:q.libS?JSON.parse(JSON.stringify(q.libS)):{},sel:0,pickSlot:null,libOpen:false,dlg:null,msg:'',smsg:'',tab:'tareas',meta:{mes:rec.mes,micro:rec.micro,num:rec.num,id:rec.id,estado:rec.estado},...(extra||{})}); };
+const snapNow=()=>({orient,sess:sess.slice(),des:des.slice(),princ:princ.slice(),asg:JSON.parse(JSON.stringify(asgAll)),mk:JSON.parse(JSON.stringify(mkAll)),cfg:[0,1,2,3,4,5].map((i)=>{const c=CF(i);return {s:c.s,m:c.m,p:c.p};}),status:{...statusOv},libS:JSON.parse(JSON.stringify(libS)),rotS:{...rotS}});
+const loadSes=(rec,extra)=>{ const q=rec.snap; set({orient:q.orient,sess:q.sess.slice(),des:q.des.slice(),princ:q.princ.slice(),asg:q.asg?JSON.parse(JSON.stringify(q.asg)):undefined,mk:q.mk?JSON.parse(JSON.stringify(q.mk)):undefined,cfg:q.cfg?q.cfg.map((c)=>({...c})):undefined,status:q.status?{...q.status}:{},libS:q.libS?JSON.parse(JSON.stringify(q.libS)):{},rotS:q.rotS?{...q.rotS}:{},sel:0,pickSlot:null,libOpen:false,dlg:null,msg:'',smsg:'',tab:'tareas',meta:{mes:rec.mes,micro:rec.micro,num:rec.num,id:rec.id,estado:rec.estado},...(extra||{})}); };
 const saveSes=(estado)=>{ if(!metaOk){ set({smsg:'Para guardar hacen falta Mes, Microciclo y Nº de sesión.',smOk:false}); return; } const d=dupOf(meta.num,meta.id); if(d){ set({smsg:`Ya existe la sesión ${d.num} (Microciclo ${d.micro}, ${d.mes}).`,smOk:false}); return; }
   const id=meta.id||('s'+Date.now()), rec={id,mes:meta.mes,micro:Number(meta.micro),num:Number(meta.num),estado,snap:snapNow()};
   env.setSessions(meta.id?sesAll.map((x)=>x.id===id?rec:x):sesAll.concat([rec])); set({meta:{...meta,id,estado,micro:Number(meta.micro),num:Number(meta.num)},smsg:estado==='hecha'?'Sesión terminada y guardada.':'Borrador guardado. Puedes seguirla cuando quieras.',smOk:true}); };
