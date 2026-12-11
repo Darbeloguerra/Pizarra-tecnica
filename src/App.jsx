@@ -162,7 +162,12 @@ export default function EIIEditor() {
   const [showLibrary, setShowLibrary] = useState(false);
   // Hoja de sesión: su estado vive aquí para no perderlo al ir a la biblioteca de tareas a elegir una.
   const [showSession, setShowSession] = useState(false);
-  const [studio, setStudio] = useState({});
+  // La sesión en curso se guarda sola en este dispositivo (por equipo): si Safari recarga la página o sales del módulo, se recupera tal cual.
+  const STUDIO_KEYS = ["orient", "sess", "des", "princ", "asg", "mk", "cfg", "status", "libS", "meta", "sel", "tab"];
+  const studioKey = (id) => "pizarra.sesionEnCurso.v1." + id;
+  const readStudio = (id) => { try { const v = JSON.parse(localStorage.getItem(studioKey(id)) || "null"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; } };
+  const [studio, setStudioRaw] = useState(() => { const t = activeTeam(loadTeams()); return t ? readStudio(t.id) : {}; });
+  const setStudio = setStudioRaw;
   const [allSessions, setAllSessions] = useState(loadSessions);
   const [pickCtx, setPickCtx] = useState(null);
   // Crea tu equipo: club, escudo, colores y plantilla (la hoja de sesión los lee de aquí).
@@ -170,6 +175,11 @@ export default function EIIEditor() {
   const [teamsState, setTeamsStateRaw] = useState(loadTeams);
   const setTeamsState = (st) => { saveTeams(st); setTeamsStateRaw(st); };
   const team = activeTeam(teamsState);
+  useEffect(() => {
+    if (!teamsState.activeId) return;
+    const o = {}; STUDIO_KEYS.forEach((k) => { if (studio[k] !== undefined) o[k] = studio[k]; });
+    try { localStorage.setItem(studioKey(teamsState.activeId), JSON.stringify(o)); } catch (e) {}
+  }, [studio, teamsState.activeId]);
   // Inicio: primera pantalla tras entrar. Las sesiones se guardan por equipo.
   const [showHome, setShowHome] = useState(true);
   useEffect(() => { if (!authedUser) setShowHome(true); }, [authedUser]);
@@ -178,7 +188,7 @@ export default function EIIEditor() {
     const next = [...allSessions.filter((x) => x.teamId !== teamsState.activeId), ...list.map((x) => ({ ...x, teamId: teamsState.activeId }))];
     saveSessions(next); setAllSessions(next);
   };
-  const selectTeam = (id) => { setTeamsState({ ...teamsState, activeId: id }); setStudio({}); };
+  const selectTeam = (id) => { setTeamsState({ ...teamsState, activeId: id }); setStudio(readStudio(id)); };
   const openSession = () => { setShowHome(false); setShowSession(true); };
   const goHome = () => { setShowSession(false); setShowLibrary(false); setShowTeam(false); setPickCtx(null); setShowHome(true); };
   const studioApi = useRef(null);
@@ -1804,8 +1814,8 @@ export default function EIIEditor() {
   if (showTeam || (showSession && !teamComplete(team))) {
     return (
       <>
-        <TeamPage state={teamsState} onChange={(st) => { if (st.activeId !== teamsState.activeId) setStudio({}); setTeamsState(st); }}
-          onDeleteTeam={(id) => { const next = allSessions.filter((x) => x.teamId !== id); saveSessions(next); setAllSessions(next); setStudio({}); }}
+        <TeamPage state={teamsState} onChange={(st) => { if (st.activeId !== teamsState.activeId) setStudio(readStudio(st.activeId)); setTeamsState(st); }}
+          onDeleteTeam={(id) => { const next = allSessions.filter((x) => x.teamId !== id); saveSessions(next); setAllSessions(next); try { localStorage.removeItem(studioKey(id)); } catch (e) {} setStudio({}); }}
           initials={initials} needed={showSession}
           onBack={() => { setShowTeam(false); if (showSession && !teamComplete(team)) setShowSession(false); }} />
         {showUserAdmin && <UserAdminModal {...auth} />}
