@@ -112,7 +112,7 @@ const fieldOf=(o,bw,bh,dm,idx)=>{
     toks.push({lab:lb.t,st:`position:absolute;left:${q[0].toFixed(1)}px;top:${q[1].toFixed(1)}px;width:${dm}px;height:${dm}px;border-radius:50%;box-sizing:border-box;background:${fill};color:${col};border:${bord};box-shadow:0 0 0 1.6px #fff,0 0 0 3.2px ${lb.on?ring:'#9DB5A6'};display:flex;align-items:center;justify-content:center;font-size:${Math.max(6,dm*0.46).toFixed(1)}px;font-weight:800;line-height:1;font-family:${FONT}`});};
   ['k','y','r','c'].forEach((tm)=>{ (l.pos[tm]||[]).forEach((q,k)=>push(tm,q[0],q[1],k,q[2])); });
   const mid=l.goals[0]&&l.goals[1];
-  return {vb:`${vx.toFixed(0)} ${vy.toFixed(0)} ${w.toFixed(0)} ${h.toFixed(0)}`, tf:rot==='l'?'matrix(0 1 -1 0 740 0)':rot==='r'?'matrix(0 -1 1 0 0 1110)':'', ax:x0,ay:y0,aw,ah,
+  return {raw:l.raw||null, zcols:l.zcols||null, vb:`${vx.toFixed(0)} ${vy.toFixed(0)} ${w.toFixed(0)} ${h.toFixed(0)}`, tf:rot==='l'?'matrix(0 1 -1 0 740 0)':rot==='r'?'matrix(0 -1 1 0 0 1110)':'', ax:x0,ay:y0,aw,ah,
     g0x:x0-18,g1x:x0+aw,gy:y0+ah/2-38,g0o:l.goals[0]?1:0,g1o:l.goals[1]?1:0,mo:mid?1:0,mid:`M${x0+aw/2} ${y0}v${ah}`,toks,
     box:`position:relative;width:${bw}px;height:${bh}px;flex:none;border-radius:8px;overflow:hidden;background:#D2E6D6;border:1.5px solid ${D2};box-sizing:border-box`};
 };
