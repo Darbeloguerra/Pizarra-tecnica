@@ -101,7 +101,7 @@ const fieldOf=(o,bw,bh,dm,idx)=>{
   let w=Math.max(uw+72,(uh+72)*ar), h=w/ar;
   const cx=ux+uw/2, cy=uy+uh/2, vx=w<=CWd?Math.min(Math.max(cx-w/2,0),CWd-w):cx-w/2, vy=h<=CHd?Math.min(Math.max(cy-h/2,0),CHd-h):cy-h/2;
   const kx=bw/w, NT=o.slots.y.length+o.slots.r.length+o.slots.c.length+o.slots.k.length;
-  dm=Math.round(Math.max(8,Math.min(dm,Math.sqrt(aw*ah*kx*kx/(Math.max(NT,1)*3.2)))));
+  dm=Math.round(Math.max(9,Math.min(dm,25.5*kx))); // mismo tamaño relativo que en el editor (cuerpo de la ficha = 25,5 u)
   const toks=[], sl=o.slots, as=o.asg, mkn={y:0,r:0,c:0,k:0}; if(!o.des) Object.keys(mkAll[idx]||{}).forEach((d)=>{ const q=mkAll[idx][d]; if(mkn[q]!=null) mkn[q]++; });
   // Un círculo va a color pleno cuando su plaza ya tiene jugador; si no, atenuado. Sin lista de equipos, se cuentan los jugadores marcados de cada color.
   const lab=(tm,k)=>{ const on=o.des?as[tm][k]!=null:k<mkn[tm]; const pz=sl[tm][k]; return {t:(!on&&o.des&&dm>=11&&o.posOn&&pz)?pz:'',on};};
