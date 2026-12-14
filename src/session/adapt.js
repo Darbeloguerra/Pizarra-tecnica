@@ -5,6 +5,13 @@ import { SCALE, MARGIN, TEAMS, TEAM_COLOR, TEAM_TEXT, DOSAGE_BY_BAND, COMODIN_CO
 // Convierte las tareas reales de la biblioteca al formato que usa la hoja de sesión.
 // Las coordenadas del campo de la hoja llevan el margen del dibujo (30), igual que el boceto.
 const LINE_OF = { LD: "LAT", LI: "LAT", CT: "CT", MC: "MC", INT: "MC", EXT: "EXT", DL: "DEL" };
+const ZQ = { resistencia: ["#EF4444", "#FCA5A5"], fuerza: ["#8B5CF6", "#C4B5FD"], velocidad: ["#3B82F6", "#93C5FD"], recuperatorio: ["#10B981", "#6EE7B7"] };
+// Color de cada zona según la demanda (igual que en el editor).
+function zoneCols(zones, players, thresholds) {
+  const out = {};
+  zones.forEach((z) => { let q = null; try { q = computeStats(z, players, thresholds).quadrant; } catch (e) { q = null; } out[z.id] = ZQ[q] || ["#94A3B8", "#E2E8F0"]; });
+  return out;
+}
 const KEEPER = { c: "#7c3aed", t: "#ffffff", ring: "#64748b", n: "Portero" };
 
 function dosage(band) {
@@ -55,6 +62,9 @@ export function adaptTask(t, thresholds) {
     serie: `${dos.s} × ${dos.m}′`, pausa: fmtPause(dos.p), esp: `${w} × ${h}`,
     o: cls.objOf, d: cls.objDef, desc: (t.description || "").replace(/\s+/g, " ").trim(), norm: "", var: "",
     area, view: [x0, y0, x1 - x0, y1 - y0], goals, seed: 1, mix: 0, slots, assign: { y: [], r: [], c: [], k: [] }, pos, posOn: players.some((p) => !!p.pos),
+    // el dibujo completo de la tarea (flechas, líneas, marcadores, material, balones, textos...) para la hoja
+    raw: { zones, players, markers: d.markers || [], lines: d.lines || [], pens: d.pens || [], materials: d.materials || [], miniGoals: d.miniGoals || [], balls: d.balls || [], texts: d.texts || [] },
+    zcols: zoneCols(zones, players, thresholds),
     // giro del campo tal como se diseñó: en ½ campo el editor lo muestra girado (portería arriba o abajo)
     rot: d.view && d.view.mode === "half" ? (d.view.side === "r" ? "r" : "l") : "",
     dem, cls, eii: st && st.eii != null ? Math.round(st.eii) : null, tcol,
