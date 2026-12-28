@@ -33,8 +33,8 @@ export function adaptTask(t, thresholds) {
   const area = z ? [z.x + M, z.y + M, z.w, z.h] : [M, M, 1050, 680];
   // equipos de color: el primero aparece como "amarillo" de la hoja, el segundo como "rojo" (los demás se agrupan con el segundo)
   const present = TEAMS.filter((tm) => players.some((p) => p.team === tm.key));
-  const slotOf = (key) => (key === "comodin" ? "c" : present[0] && key === present[0].key ? "y" : "r");
-  const slots = { y: [], r: [], c: [], k: [] }, pos = { y: [], r: [], c: [], k: [] };
+  const slotOf = (key) => (key === "comodin" ? "c" : present[0] && key === present[0].key ? "y" : present[1] && key === present[1].key ? "r" : "g");
+  const slots = { y: [], r: [], g: [], c: [], k: [] }, pos = { y: [], r: [], g: [], c: [], k: [] };
   [...players].sort((a, b) => a.id - b.id).forEach((p) => {
     const tm = slotOf(p.team);
     slots[tm].push(p.pos ? LINE_OF[p.pos] || "" : "");
@@ -45,12 +45,19 @@ export function adaptTask(t, thresholds) {
   const tcol = {
     y: present[0] ? col(present[0].key) : col("yellow"),
     r: present[1] ? col(present[1].key) : col("red"),
+    g: present[2] ? col(present[2].key) : col("green"),
     c: { c: COMODIN_COLOR, t: TEAM_TEXT.comodin, n: "Comodín" },
     k: KEEPER,
   };
   // vista: la zona y todas las fichas que queden fuera de ella
   let x0 = area[0], y0 = area[1], x1 = area[0] + area[2], y1 = area[1] + area[3];
-  ["y", "r", "c", "k"].forEach((tm) => pos[tm].forEach((q) => { x0 = Math.min(x0, q[0] - 14); y0 = Math.min(y0, q[1] - 14); x1 = Math.max(x1, q[0] + 14); y1 = Math.max(y1, q[1] + 14); }));
+  ["y", "r", "g", "c", "k"].forEach((tm) => pos[tm].forEach((q) => { x0 = Math.min(x0, q[0] - 14); y0 = Math.min(y0, q[1] - 14); x1 = Math.max(x1, q[0] + 14); y1 = Math.max(y1, q[1] + 14); }));
+  // también lo que se dibuja fuera de la zona (flechas, material, balones, porterías, marcadores, textos) para no cortarlo
+  const ext = (x, y, r = 18) => { x0 = Math.min(x0, x + M - r); y0 = Math.min(y0, y + M - r); x1 = Math.max(x1, x + M + r); y1 = Math.max(y1, y + M + r); };
+  (d.lines || []).forEach((l) => { ext(l.x1, l.y1, 14); ext(l.x2, l.y2, 14); });
+  (d.markers || []).forEach((m) => { ext(m.x, m.y, 4); ext(m.x + (m.w || 0), m.y + (m.h || 0), 4); });
+  [...(d.materials || []), ...(d.miniGoals || []), ...(d.balls || [])].forEach((m) => ext(m.x, m.y, 40));
+  (d.texts || []).forEach((t) => { ext(t.x, t.y - 20, 6); ext(t.x + 12 * String(t.content || "").length, t.y + 6, 6); });
   const goals = [0, 0];
   (d.miniGoals || []).forEach((g) => { if (g.x + M < area[0] + area[2] / 2) goals[0] = 1; else goals[1] = 1; });
   const dos = dosage(st ? st.playerBand : null);
@@ -61,7 +68,7 @@ export function adaptTask(t, thresholds) {
     id: t.id, t: t.name, tipo: cls.estrategia || cls.fase || "", min: dos.s * dos.m,
     serie: `${dos.s} × ${dos.m}′`, pausa: fmtPause(dos.p), esp: `${w} × ${h}`,
     o: cls.objOf, d: cls.objDef, desc: (t.description || "").replace(/\s+/g, " ").trim(), norm: "", var: "",
-    area, view: [x0, y0, x1 - x0, y1 - y0], goals, seed: 1, mix: 0, slots, assign: { y: [], r: [], c: [], k: [] }, pos, posOn: players.some((p) => !!p.pos),
+    area, view: [x0, y0, x1 - x0, y1 - y0], goals, seed: 1, mix: 0, slots, assign: { y: [], r: [], g: [], c: [], k: [] }, pos, posOn: players.some((p) => !!p.pos),
     // el dibujo completo de la tarea (flechas, líneas, marcadores, material, balones, textos...) para la hoja
     raw: { zones, players, markers: d.markers || [], lines: d.lines || [], pens: d.pens || [], materials: d.materials || [], miniGoals: d.miniGoals || [], balls: d.balls || [], texts: d.texts || [] },
     zcols: zoneCols(zones, players, thresholds),
