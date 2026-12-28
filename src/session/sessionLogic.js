@@ -98,7 +98,9 @@ const tryCfg=(c,extra)=>{ let r=plan(c.n,c.princ,c.orient,c.des);
   const sp=c.princ.slice().sort((a,b)=>a-b);
   for(let k=sp.length-1;k>=0;k--){ const np=sp.slice(sp.length-k); if(plan(c.n,np,c.orient,c.des).ok){ set({...c,princ:np,...(extra||{}),msg:'Con todas esas listas de equipos no caben '+sp.length+' principal'+(sp.length===1?'':'es')+': he dejado '+k+'. Si prefieres mantenerlos, quita la lista de equipos en alguna tarea.',msgOk:true}); return; } }
   set({msg:WHY.cabe,msgOk:false}); };
-const P=plan(n,princ,orient,des);
+// Los huecos finales sin tarea no reservan espacio en la hoja: el resto de tareas ocupa todo el folio (se siguen eligiendo en la pestaña 2).
+let nP=n; while(nP>1&&sess[nP-1]==null) nP--;
+const P=plan(nP,princ,orient,des);
 // ---------- campo
 const rngOf=(seed)=>{let a=(seed*2654435761)>>>0;return()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296;};};
 const fieldOf=(o,bw,bh,dm,idx)=>{
@@ -132,8 +134,13 @@ if(P.ok){ P.rows.forEach((r)=>{ const cells=[];
     if(o.empty){ cells.push({empty:true,full:false,st:`border:2px dashed #AEB9B2;border-radius:10px;background:#FAFBF9;box-sizing:border-box;position:relative;height:${H}px;display:flex;align-items:center;justify-content:center;font-family:${FONT}`,pick:()=>env.openPick(j),
         k:'T'+(j+1), zf:'#14231B', fst:'', f:{vb:'0 0 10 10',ax:0,ay:0,aw:0,ah:0,mid:'M0 0',mo:0,g0x:0,gy:0,g1x:0,g0o:0,g1o:0,toks:[]},i1:j+1,badge:'',tst:'',ribSt:'',isP:false,tipo:'',esp:'',serie:'',t:'',tsz:'',chips:[],chst:'',desc:'',dsst:'',norm:'',nost:'',des:false,nodes:false,th:'',cols:[],colst:'',sum:[]}); return; }
     const tall=!g.wide; let bw,bh;
+    // Ocupación racional: cada tarjeta usa solo el texto que realmente tiene y el resto se lo lleva el campo.
+    let dlc=g.dl, nlc=g.nl, thc=g.th, nbc=g.nblk;
+    if(!g.wide){ const iw=W-2*pad, rowsC=Math.max(1,o.slots.y.length,o.slots.r.length,o.slots.g.length,o.slots.c.length+o.slots.k.length);
+      dlc=l.desc?Math.min(g.dl,est(l.desc,g.fs,iw)):0; nlc=l.norm?Math.min(g.nl,est('Normas. '+l.norm,g.fs,iw)):0; thc=Math.min(g.th,o.des?16+rowsC*g.V.row:20);
+      nbc=g.nblk-(dlc===0?1:0)-((g.nl>0&&nlc===0)?1:0); }
     if(g.wide){ bw=g.fw; bh=Math.round(H-2*pad); }
-    else { const fixed=17+g.tH+g.chH+g.dl*g.lht+g.nl*g.lht+g.th+(g.nblk-1)*GP+2*pad; bw=Math.round(W-2*pad); bh=Math.round(H-fixed); }
+    else { const fixed=17+g.tH+g.chH+dlc*g.lht+nlc*g.lht+thc+(nbc-1)*GP+2*pad; bw=Math.round(W-2*pad); bh=Math.round(H-fixed); }
     const dm=Math.round(Math.max(10,Math.min(L?26:22,bh/6.6)));
     const f=fieldOf(o,bw-3,bh-3,dm,j);
     // listas de jugadores por equipo
@@ -144,8 +151,7 @@ if(P.ok){ P.rows.forEach((r)=>{ const cells=[];
         nst:`flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:${(rh-3).toFixed(1)}px;font-weight:${d==null?400:600};color:${d==null?'#A3ADA6':INK};${d==null?'font-style:italic;':''}`,
         pst:`flex:none;width:20px;text-align:center;font-size:7px;font-weight:700;color:${MUT};background:#F0F2EE;border-radius:4px;line-height:${rh-3}px;${(o.posOn&&g.W>330)?'':'display:none'}`};});
     const comRows=rowsOf('c').map((x)=>({...x,pos:'COM',pst:x.pst.replace('display:none',g.W>330?'':'display:none')})).concat(rowsOf('k').map((x)=>({...x,pos:'POR',pst:x.pst.replace('display:none',g.W>330?'':'display:none')})));
-    const colsRaw=[{nm:CT(l,'y').n,n:o.slots.y.length,dot:CT(l,'y').c,rows:rowsOf('y')},{nm:CT(l,'r').n,n:o.slots.r.length,dot:CT(l,'r').c,rows:rowsOf('r')},{nm:'Verde',n:o.slots.g.length,dot:CT(l,'g').c,rows:rowsOf('g'),opt:true,has:o.slots.g.length>0},{nm:'Com. · Port.',n:o.slots.c.length+o.slots.k.length,dot:CT(l,'c').c,rows:comRows,opt:true,has:o.slots.c.length+o.slots.k.length>0}].filter((c)=>!c.opt||c.has);
-    colsRaw.forEach((c)=>{ if(c.nm==='Verde') c.nm=CT(l,'g').n; });
+    const colsRaw=[{nm:CT(l,'y').n,n:o.slots.y.length,dot:CT(l,'y').c,rows:rowsOf('y')},{nm:CT(l,'r').n,n:o.slots.r.length,dot:CT(l,'r').c,rows:rowsOf('r')},{nm:CT(l,'g').n,n:o.slots.g.length,dot:CT(l,'g').c,rows:rowsOf('g'),opt:true,has:o.slots.g.length>0},{nm:'Com. · Port.',n:o.slots.c.length+o.slots.k.length,dot:CT(l,'c').c,rows:comRows,opt:true,has:o.slots.c.length+o.slots.k.length>0}].filter((c)=>!c.opt||c.has);
     const cols=colsRaw.map((c,ci)=>({...c,cst:`display:flex;flex-direction:column;min-width:0;padding:0 ${ci<colsRaw.length-1?8:0}px 0 ${ci?8:0}px;${ci?'border-left:1px solid #DDE2DA;':''}`,
        hst:`display:flex;align-items:center;gap:4px;height:14px;margin-bottom:2px;border-bottom:1.5px solid ${INK};font-size:8.5px;font-weight:800;color:${INK};white-space:nowrap;overflow:hidden`,
        dotst:`width:8px;height:8px;border-radius:50%;background:${c.dot};border:1px solid ${INK};box-sizing:border-box;flex:none`}));
@@ -164,9 +170,9 @@ if(P.ok){ P.rows.forEach((r)=>{ const cells=[];
       tst:`flex:1;min-width:0;display:flex;flex-direction:column;gap:${GP}px;${g.wide?'justify-content:space-between':''}`,
       isP:L, ribSt:`background:${AC};color:#fff;font-size:8.5px;font-weight:800;letter-spacing:.1em;border-radius:99px;padding:1px 9px;white-space:nowrap`, tipo:l.tipo?l.tipo+' · ':'', esp:l.esp+' m · EII '+eiiOf(l), serie:CF(j).s+' × '+CF(j).m+'′ · '+CF(j).tot+'′'+(g.W>330&&CF(j).p>0?' · pausa '+fmtP(CF(j).p):''), t:l.t, tsz:`color:${L?AC:INK};font-size:${L?17:13.5}px;font-weight:800;line-height:1.1;height:${g.tH}px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none`,
       chips, chst:g.chH?'display:flex;gap:3px;flex-wrap:nowrap;height:19px;overflow:hidden;align-content:flex-start;flex:none;align-items:center':'display:none',
-      desc:l.desc, dsst:`font-size:${g.fs}px;line-height:${g.lht/g.fs};height:${(g.dl*g.lht).toFixed(1)}px;overflow:hidden;flex:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${g.dl}`,
-      norm:l.norm, nost:g.nl?`font-size:${g.fs}px;line-height:${g.lht/g.fs};height:${(g.nl*g.lht).toFixed(1)}px;overflow:hidden;flex:none`:'display:none',
-      des:o.des, nodes:!o.des, th:`height:${g.th}px;flex:none;overflow:hidden`, cols, colst:`display:grid;grid-template-columns:repeat(${colsRaw.length},1fr);gap:0`, sum
+      desc:l.desc, dsst:dlc===0?'display:none':`font-size:${g.fs}px;line-height:${g.lht/g.fs};height:${(dlc*g.lht).toFixed(1)}px;overflow:hidden;flex:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${dlc}`,
+      norm:l.norm, nost:nlc?`font-size:${g.fs}px;line-height:${g.lht/g.fs};height:${(nlc*g.lht).toFixed(1)}px;overflow:hidden;flex:none`:'display:none',
+      des:o.des, nodes:!o.des, th:`height:${thc}px;flex:none;overflow:hidden`, cols, colst:`display:grid;grid-template-columns:repeat(${colsRaw.length},1fr);gap:0`, sum
     });
   });
   rowsOut.push({st:`display:grid;grid-template-columns:repeat(${r.c},1fr);gap:${GAP}px;height:${r.h}px;flex:none`,cells}); }); }
