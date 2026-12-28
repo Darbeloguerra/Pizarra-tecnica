@@ -142,7 +142,7 @@ export default function TeamPage({ state, onChange, onDeleteTeam, onBack, initia
                 {team.crest && <button type="button" onClick={() => set({ crest: "" })} style={{ ...tl, color: "#9F1239" }}>Quitar escudo</button>}
               </div>
             </div>
-            {[["color1", "Color principal"], ["color2", "Color secundario"]].map(([k, l]) => (
+            {[["color1", "Color principal (escudo y hoja de sesión)"], ["color2", "Color secundario"]].map(([k, l]) => (
               <div key={k} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <span style={{ fontSize: 12, color: "#566070", fontWeight: 600 }}>{l}</span>
                 <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", maxWidth: 300 }}>
