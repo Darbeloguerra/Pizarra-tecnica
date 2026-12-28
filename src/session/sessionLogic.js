@@ -265,8 +265,11 @@ const doPdf=async()=>{
     let jpg=null; try{ jpg=await viaDraw(el); }catch(e1){ jpg=null; }
     if(!jpg){ jpg=await viaH2c(el); }
     const pdf=await pdfOf(jpg); const url=URL.createObjectURL(pdf);
-    try{ const a=document.createElement('a'); a.href=url; a.download=name; a.target='_blank'; document.body.appendChild(a); a.click(); setTimeout(()=>a.remove(),500); }catch(e2){}
-    set({pdfBusy:false,pdfUrl:url,pdfName:name,pdfMsg:'PDF generado ('+Math.round(pdf.size/1024)+' KB).'});
+    window.__pzPdf={blob:pdf,name,url};
+    // En iPad/iPhone la descarga automática no funciona tras generar: se ofrece el botón "Guardar o compartir" (hoja de compartir → Guardar en Archivos).
+    const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+    if(!ios){ try{ const a=document.createElement('a'); a.href=url; a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>a.remove(),500); }catch(e2){} }
+    set({pdfBusy:false,pdfUrl:url,pdfName:name,pdfMsg:ios?'PDF listo ('+Math.round(pdf.size/1024)+' KB). Pulsa «Guardar o compartir PDF».':'PDF generado ('+Math.round(pdf.size/1024)+' KB). Si no se ha descargado, usa el botón de abajo.'});
   }catch(e){
     set({pdfBusy:false,pdfMsg:'No se pudo generar el PDF aquí ('+(e&&e.message||e)+'). Abriendo impresión…'});
     try{ const old=document.getElementById('pdfPage'); if(old) old.remove(); const el2=document.createElement('style'); el2.id='pdfPage'; el2.textContent='@page{size:A4 '+(orient==='h'?'landscape':'portrait')+';margin:0}'; document.head.appendChild(el2); window.print(); }catch(e3){}
@@ -449,7 +452,10 @@ const plRows=players.slice().sort((a,b)=>LORD[a.line]-LORD[b.line]||a.d-b.d).map
 return {
   exitStudio:env.exit, goTeams:env.goTeams, acc:AC, accS:ACS, club:env.club, footDate:env.footDate, isH:tab==='hoja', isT:tab==='tareas', isPick:pickMode, showLib, libTasks, libSes, libTabs, libTabsV:pickMode?[]:libTabs, showTabs:!pickMode, libNote:'Mes, Microciclo y Nº de sesión son obligatorios para registrar una sesión.', pickMode, sesStrip, metaSheet, sesRowsL, ...sesFilt, dlgV, pickTitle, back:()=>set({pickSlot:null,libOpen:false}), nBtnsT, sessRows, nTxt, isE:tab==='equipos', isPl:tab==='plantilla', tabs, orBtns, pBtns, taskRows, okBox, okSt:`font-size:11.5px;font-weight:700;color:${P.ok?D2:'#B42318'}`, msgs,
   allAvail, taskList, groups, posToggle, autoFill, clearAll, bal, filled:`${filled}/${totalS} plazas asignadas`, selTitle:`T${sel+1} · ${cur.l.t}`, equipoNote, desBtn, plRows,
-  dotHead, sheetDims, rowsOut, tline, card, doPdf, pdfBtn:st.pdfBusy?'Generando PDF…':'⬇ Descargar PDF · A4 '+(orient==='h'?'horizontal':'vertical'), pdfHint:st.pdfMsg||'Un clic: se genera y se descarga la hoja en A4 con lo que ves ahora.', pdfUrl:st.pdfUrl||'', hasPdf:!!st.pdfUrl, pdfName:st.pdfName||'sesion.pdf', sections, avail:`${avail} disp. + ${part} parc. · ${players.length} total`, bajas, parc, legend, nt:'T1…T'+n+':',
+  dotHead, sheetDims, rowsOut, tline, card, doPdf, sharePdf:async()=>{ const q=window.__pzPdf; if(!q) return;
+    try{ const f=new File([q.blob],q.name,{type:'application/pdf'}); if(navigator.canShare&&navigator.canShare({files:[f]})){ await navigator.share({files:[f],title:q.name}); return; } }catch(e){ if(e&&e.name==='AbortError') return; }
+    try{ const a=document.createElement('a'); a.href=q.url; a.download=q.name; document.body.appendChild(a); a.click(); setTimeout(()=>a.remove(),500); }catch(e2){ window.open(q.url,'_blank'); } },
+  pdfBtn:st.pdfBusy?'Generando PDF…':'⬇ Descargar PDF · A4 '+(orient==='h'?'horizontal':'vertical'), pdfHint:st.pdfMsg||'Un clic: se genera y se descarga la hoja en A4 con lo que ves ahora.', pdfUrl:st.pdfUrl||'', hasPdf:!!st.pdfUrl, pdfName:st.pdfName||'sesion.pdf', sections, avail:`${avail} disp. + ${part} parc. · ${players.length} total`, bajas, parc, legend, nt:'T1…T'+n+':',
   wrapSt:`flex:1;min-width:0;display:flex;align-items:center;justify-content:center;background:#E9EBE6`, sheetOk:P.ok, sw:sw+'px', ni:n,
   foot:`display:flex;align-items:center;gap:10px;font-size:9px;color:${MUT};height:36px;flex:none;overflow:hidden`
 };
