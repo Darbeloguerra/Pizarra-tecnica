@@ -105,15 +105,14 @@ const fieldOf=(o,bw,bh,dm,idx)=>{
   const l=o.l, [x0,y0,aw,ah]=l.area, ar=bw/bh;
   // Si la tarea se diseñó en ½ campo (editor girado), se muestra girada igual: 'l' = mitad izquierda, 'r' = mitad derecha.
   const rot=o.rot||'', tp=(x,y)=>rot==='l'?[740-y,x]:rot==='r'?[y,1110-x]:[x,y], CWd=rot?740:1110, CHd=rot?1110:740;
-  const vw=l.view||l.area, c1=tp(vw[0],vw[1]), c2=tp(vw[0]+vw[2],vw[1]+vw[3]), ux=Math.min(c1[0],c2[0]), uy=Math.min(c1[1],c2[1]), uw=Math.abs(c2[0]-c1[0]), uh=Math.abs(c2[1]-c1[1]);
-  let w=Math.max(uw+72,(uh+72)*ar), h=w/ar;
-  const cx=ux+uw/2, cy=uy+uh/2, vx=w<=CWd?Math.min(Math.max(cx-w/2,0),CWd-w):cx-w/2, vy=h<=CHd?Math.min(Math.max(cy-h/2,0),CHd-h):cy-h/2;
-  const kx=bw/w, NT=o.slots.y.length+o.slots.r.length+o.slots.g.length+o.slots.c.length+o.slots.k.length;
+  // Se muestra SIEMPRE el campo completo tal como lo ve el técnico en el editor (campo entero, o ½ campo girado): nada se recorta aunque no haya material ni jugadores.
+  const vx=0, vy=0, w=CWd, h=rot?585:CHd;
+  const kx=Math.min(bw/w,bh/h), ox=(bw-w*kx)/2, oy=(bh-h*kx)/2, NT=o.slots.y.length+o.slots.r.length+o.slots.g.length+o.slots.c.length+o.slots.k.length;
   dm=Math.round(Math.max(9,Math.min(dm,25.5*kx))); // mismo tamaño relativo que en el editor (cuerpo de la ficha = 25,5 u)
   const toks=[], sl=o.slots, as=o.asg, mkn={y:0,r:0,g:0,c:0,k:0}; if(!o.des) Object.keys(mkAll[idx]||{}).forEach((d)=>{ const q=mkAll[idx][d]; if(mkn[q]!=null) mkn[q]++; });
   // Un círculo va a color pleno cuando su plaza ya tiene jugador; si no, atenuado. Sin lista de equipos, se cuentan los jugadores marcados de cada color.
   const lab=(tm,k)=>{ const on=o.des?as[tm][k]!=null:k<mkn[tm]; const pz=sl[tm][k]; return {t:(!on&&o.des&&dm>=11&&o.posOn&&pz)?pz:'',on};};
-  const px=(x,y)=>{ const q=tp(x,y); return [(q[0]-vx)*kx-dm/2,(q[1]-vy)*kx-dm/2]; };
+  const px=(x,y)=>{ const q=tp(x,y); return [(q[0]-vx)*kx+ox-dm/2,(q[1]-vy)*kx+oy-dm/2]; };
   const push=(tm,x,y,k,role)=>{const q=px(x,y),lb=lab(tm,k),cc=CT(l,tm); const ring=tm==='k'?RING.k:(role==='defensor'?'#dc2626':'#16a34a');
     const tint=(h)=>{ const m=/^#?([0-9a-f]{6})$/i.exec(h||''); if(!m) return 'rgba(255,255,255,.55)'; const v=parseInt(m[1],16); return `rgba(${v>>16},${(v>>8)&255},${v&255},.4)`; };
     const fill=lb.on?cc.c:tint(cc.c), col=lb.on?cc.t:INK, bord=lb.on?'1px solid '+INK:'1.5px dashed '+INK;
