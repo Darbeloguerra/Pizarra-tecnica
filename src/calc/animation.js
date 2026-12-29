@@ -1,7 +1,7 @@
 // Interpolación entre fotogramas. Todo son funciones puras (sin React) para poder probarlas.
 // Un fotograma es una foto de la escena: { players, goalkeepers, balls, miniGoals, materials, zones, lines, markers, texts }.
 
-export const MAX_FRAMES = 8;
+export const MAX_FRAMES = 20;
 export const SEGMENT_MS = 1400; // duración de cada tramo entre dos fotogramas a velocidad x1
 
 const MOVING_LISTS = ["players", "goalkeepers", "balls", "miniGoals", "materials", "zones"];
