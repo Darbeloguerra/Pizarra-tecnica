@@ -1759,7 +1759,7 @@ export default function EIIEditor() {
     accent: "#0B6B45", zi,
     taskName: loadedTask?.name || "Nueva tarea", taskState: loadedTask ? "" : "· sin guardar", initials,
     acct: () => setAcctOpen((o) => !o), openLib: () => setShowLibrary(true), openSettings: () => setShowSettings(true),
-    hd: { png: () => exportPNG(exportIncludeData), save: () => setShowSaveForm((s) => !s), info: () => setOpenPanel(openPanel === "info" ? null : "info"), reset: () => setShowNewTask(true), count: library.length },
+    hd: { home: () => { setOpenPanel(null); setAcctOpen(false); setShowHome(true); }, png: () => exportPNG(exportIncludeData), save: () => setShowSaveForm((s) => !s), info: () => setOpenPanel(openPanel === "info" ? null : "info"), reset: () => setShowNewTask(true), count: library.length },
     rail: {
       sel: skTool === "sel" && !skPanel ? RON : "", tools: skPanel === "tools" || (skTool !== "sel") ? RON : "", teams: skPanel === "teams" ? RON : "", leg: skPanel === "leg" ? "background:#101828;color:#fff;border-color:#101828" : "",
       toolLabel: ({ line: "Línea", lcur: "Línea curva", arrow: "Flecha", acur: "Flecha curva", zig: "Zigzag", mark: "Zona", text: "Texto" })[skTool] || "Herramientas",
