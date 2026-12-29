@@ -595,29 +595,29 @@ export default function EIIEditor() {
           ps.map((pl) => {
             if (pl.id !== d.id) return pl;
             const raw = { x: clamp(p.x - d.offX, -MARGIN + PLAYER_R, VB_W + MARGIN - PLAYER_R), y: clamp(p.y - d.offY, -MARGIN + PLAYER_R, VB_H + MARGIN - PLAYER_R) };
-            return { ...pl, ...snapToZoneCenter(raw.x, raw.y) };
+            return { ...pl, ...snapToZoneCenter(sg(raw.x), sg(raw.y)) };
           })
         );
       } else if (d.type === "moveBall") {
         setBalls((bs) => bs.map((b) => {
           if (b.id !== d.id) return b;
           const raw = { x: clamp(p.x - d.offX, -MARGIN + 8, VB_W + MARGIN - 8), y: clamp(p.y - d.offY, -MARGIN + 8, VB_H + MARGIN - 8) };
-          return { ...b, ...snapToZoneCenter(raw.x, raw.y) };
+          return { ...b, ...snapToZoneCenter(sg(raw.x), sg(raw.y)) };
         }));
       } else if (d.type === "moveKeeper") {
         setGoalkeepers((ks) => ks.map((k) => {
           if (k.id !== d.id) return k;
           const raw = { x: clamp(p.x - d.offX, -MARGIN + PLAYER_R, VB_W + MARGIN - PLAYER_R), y: clamp(p.y - d.offY, -MARGIN + PLAYER_R, VB_H + MARGIN - PLAYER_R) };
-          return { ...k, ...snapToZoneCenter(raw.x, raw.y) };
+          return { ...k, ...snapToZoneCenter(sg(raw.x), sg(raw.y)) };
         }));
       } else if (d.type === "moveGoal") {
         setMiniGoals((gs) => gs.map((g) => {
           if (g.id !== d.id) return g;
           const raw = { x: clamp(p.x - d.offX, -MARGIN + 20, VB_W + MARGIN - 20), y: clamp(p.y - d.offY, -MARGIN + 8, VB_H + MARGIN - 8) };
-          return { ...g, ...snapToZoneCenter(raw.x, raw.y) };
+          return { ...g, ...snapToZoneCenter(sg(raw.x), sg(raw.y)) };
         }));
       } else if (d.type === "drawLine") {
-        setLineDraft({ x1: d.startX, y1: d.startY, x2: p.x, y2: p.y });
+        setLineDraft({ x1: sg(d.startX), y1: sg(d.startY), x2: sg(p.x), y2: sg(p.y) });
       } else if (d.type === "drawMarker") {
         const sx1 = sg(d.startX), sy1 = sg(d.startY), sx2 = sg(p.x), sy2 = sg(p.y);
         setMarkerDraft({ x: Math.min(sx1, sx2), y: Math.min(sy1, sy2), w: Math.abs(sx2 - sx1), h: Math.abs(sy2 - sy1) });
@@ -625,17 +625,32 @@ export default function EIIEditor() {
         setLines((ls) => ls.map((l) => (l.id === d.id ? { ...l, x1: l.x1 + (p.x - d.lastX), y1: l.y1 + (p.y - d.lastY), x2: l.x2 + (p.x - d.lastX), y2: l.y2 + (p.y - d.lastY) } : l)));
         dragRef.current = { ...d, lastX: p.x, lastY: p.y };
       } else if (d.type === "resizeLineEnd") {
-        setLines((ls) => ls.map((l) => (l.id === d.id ? (d.end === 1 ? { ...l, x1: p.x, y1: p.y } : { ...l, x2: p.x, y2: p.y }) : l)));
+        setLines((ls) => ls.map((l) => (l.id === d.id ? (d.end === 1 ? { ...l, x1: sg(p.x), y1: sg(p.y) } : { ...l, x2: sg(p.x), y2: sg(p.y) }) : l)));
       } else if (d.type === "moveMarker") {
         setMarkers((ms) => ms.map((m) => (m.id === d.id ? { ...m, x: clamp(sg(p.x - d.offX), -MARGIN, VB_W + MARGIN - m.w), y: clamp(sg(p.y - d.offY), -MARGIN, VB_H + MARGIN - m.h) } : m)));
+      } else if (d.type === "resizeMarker") {
+        // El puntero se pasa al sistema local de la marca (por si está girada) y se reutiliza la lógica de las zonas.
+        const o = d.orig, cx0 = o.x + o.w / 2, cy0 = o.y + o.h / 2, a = -((o.rot || 0) * Math.PI) / 180;
+        const dx = p.x - cx0, dy = p.y - cy0;
+        const lx = cx0 + dx * Math.cos(a) - dy * Math.sin(a), ly = cy0 + dx * Math.sin(a) + dy * Math.cos(a);
+        const sxp = sg(lx), syp = sg(ly);
+        setMarkers((ms) => ms.map((m) => {
+          if (m.id !== d.id) return m;
+          let { x, y, w, h } = o;
+          if (d.corner.includes("e")) w = Math.max(sxp - x, MIN_ZONE_PX);
+          if (d.corner.includes("s")) h = Math.max(syp - y, MIN_ZONE_PX);
+          if (d.corner.includes("w")) { const nx = Math.min(sxp, o.x + o.w - MIN_ZONE_PX); w = o.x + o.w - nx; x = nx; }
+          if (d.corner.includes("n")) { const ny = Math.min(syp, o.y + o.h - MIN_ZONE_PX); h = o.y + o.h - ny; y = ny; }
+          return { ...m, x, y, w, h };
+        }));
       } else if (d.type === "moveMaterial") {
         setMaterials((ms) => ms.map((m) => {
           if (m.id !== d.id) return m;
           const raw = { x: clamp(p.x - d.offX, -MARGIN + 10, VB_W + MARGIN - 10), y: clamp(p.y - d.offY, -MARGIN + 10, VB_H + MARGIN - 10) };
-          return { ...m, ...snapToZoneCenter(raw.x, raw.y) };
+          return { ...m, ...snapToZoneCenter(sg(raw.x), sg(raw.y)) };
         }));
       } else if (d.type === "moveText") {
-        setTexts((ts) => ts.map((t) => (t.id === d.id ? { ...t, x: clamp(p.x - d.offX, -MARGIN, VB_W + MARGIN), y: clamp(p.y - d.offY, -MARGIN, VB_H + MARGIN) } : t)));
+        setTexts((ts) => ts.map((t) => (t.id === d.id ? { ...t, x: clamp(sg(p.x - d.offX), -MARGIN, VB_W + MARGIN), y: clamp(sg(p.y - d.offY), -MARGIN, VB_H + MARGIN) } : t)));
       }
     };
     const onUp = () => {
@@ -669,9 +684,9 @@ export default function EIIEditor() {
               {
                 id, ...ld,
                 style: lineStyle,
-                arrow: drawTool === "arrow" || drawTool === "zigzag",
+                arrow: drawTool === "arrow" || drawTool === "curvearrow" || drawTool === "zigzag",
                 color: drawColor,
-                curve: drawTool === "line" || drawTool === "arrow" ? lineCurve : false,
+                curve: drawTool === "curveline" || drawTool === "curvearrow" ? true : drawTool === "line" || drawTool === "arrow" ? lineCurve : false,
                 zigzag: drawTool === "zigzag",
               },
             ]);
@@ -876,7 +891,7 @@ export default function EIIEditor() {
   };
   const startCreate = (e) => {
     if (openPanel) setOpenPanel(null);
-    if (drawTool === "line" || drawTool === "arrow" || drawTool === "zigzag") {
+    if (drawTool === "line" || drawTool === "curveline" || drawTool === "arrow" || drawTool === "curvearrow" || drawTool === "zigzag") {
       const p = toSvgPoint(e.clientX, e.clientY);
       dragRef.current = { type: "drawLine", startX: p.x, startY: p.y };
       setLineDraft({ x1: p.x, y1: p.y, x2: p.x, y2: p.y });
@@ -1077,11 +1092,28 @@ export default function EIIEditor() {
         return { ...l, x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
       })
     );
+  const startResizeMarker = (marker, corner) => (e) => {
+    e.stopPropagation();
+    setActiveObj({ kind: "marker", id: marker.id });
+    dragRef.current = { type: "resizeMarker", id: marker.id, corner, orig: { x: marker.x, y: marker.y, w: marker.w, h: marker.h, rot: marker.rotation || 0 } };
+  };
   const startMoveMarker = (marker) => (e) => {
     e.stopPropagation();
     setActiveObj({ kind: "marker", id: marker.id });
     const p = toSvgPoint(e.clientX, e.clientY);
     dragRef.current = { type: "moveMarker", id: marker.id, offX: p.x - marker.x, offY: p.y - marker.y };
+  };
+  // Duplicar el objeto seleccionado (se coloca desplazado y queda seleccionado para arrastrarlo).
+  const DUP = 34;
+  const dupObj = (kind, id) => {
+    if (kind === "player") { const o = players.find((q) => q.id === id); if (!o) return; setPlayers((ps) => [...ps, { ...o, id: nextId, x: o.x + DUP, y: o.y + DUP }]); setActiveObj({ kind, id: nextId }); setNextId((n) => n + 1); }
+    else if (kind === "keeper") { const o = goalkeepers.find((q) => q.id === id); if (!o) return; setGoalkeepers((ks) => [...ks, { ...o, id: nextKeeperId, x: o.x + DUP, y: o.y + DUP }]); setActiveObj({ kind, id: nextKeeperId }); setNextKeeperId((n) => n + 1); }
+    else if (kind === "ball") { const o = balls.find((q) => q.id === id); if (!o) return; setBalls((bs) => [...bs, { ...o, id: nextBallId, x: o.x + DUP, y: o.y + DUP }]); setActiveObj({ kind, id: nextBallId }); setNextBallId((n) => n + 1); }
+    else if (kind === "goal") { const o = miniGoals.find((q) => q.id === id); if (!o) return; setMiniGoals((gs) => [...gs, { ...o, id: nextGoalId, x: o.x + DUP, y: o.y + DUP }]); setActiveObj({ kind, id: nextGoalId }); setNextGoalId((n) => n + 1); }
+    else if (kind === "material") { const o = materials.find((q) => q.id === id); if (!o) return; setMaterials((ms) => [...ms, { ...o, id: nextMaterialId, x: o.x + DUP, y: o.y + DUP }]); setActiveObj({ kind, id: nextMaterialId }); setNextMaterialId((n) => n + 1); }
+    else if (kind === "text") { const o = texts.find((q) => q.id === id); if (!o) return; setTexts((ts) => [...ts, { ...o, id: nextTextId, x: o.x + DUP, y: o.y + DUP }]); setActiveObj({ kind, id: nextTextId }); setNextTextId((n) => n + 1); }
+    else if (kind === "marker") { const o = markers.find((q) => q.id === id); if (!o) return; setMarkers((ms) => [...ms, { ...o, id: nextMarkerId, x: o.x + DUP, y: o.y + DUP }]); setActiveObj({ kind, id: nextMarkerId }); setNextMarkerId((n) => n + 1); }
+    else if (kind === "line") { const o = lines.find((q) => q.id === id); if (!o) return; setLines((ls) => [...ls, { ...o, id: nextLineId, x1: o.x1 + DUP, y1: o.y1 + DUP, x2: o.x2 + DUP, y2: o.y2 + DUP }]); setActiveObj({ kind, id: nextLineId }); setNextLineId((n) => n + 1); }
   };
   const removeMarker = (id) => setMarkers((ms) => ms.filter((m) => m.id !== id));
   const rotateMarker = (id) => setMarkers((ms) => ms.map((m) => (m.id === id ? { ...m, rotation: ((m.rotation || 0) + 45) % 360 } : m)));
@@ -1573,7 +1605,7 @@ export default function EIIEditor() {
       ]
     : [];
   if (users === null || showNewRecoveryCode || !authedUser) return <AuthGate {...auth} />;
-  const passThru = ["line", "arrow", "zigzag", "marker"].includes(drawTool) || (drawTool === "pen" && !penSeen);
+  const passThru = ["line", "curveline", "arrow", "curvearrow", "zigzag", "marker"].includes(drawTool) || (drawTool === "pen" && !penSeen);
   const fieldDims = zoomVB ? [zoomVB.w, zoomVB.h] : halfMode ? [halfDispW, halfDispH] : [vbW, vbH];
   const fieldAR = Number((fieldDims[0] / fieldDims[1]).toFixed(4));
   // ---------- Enlace entre el boceto (SketchShell) y las funciones de la app ----------
@@ -1641,7 +1673,7 @@ export default function EIIEditor() {
   const sOff = "background:#fff;color:#0F172A;border-color:#D0D5DD;";
   const RON = "background:#101828;color:#fff";
   const F1 = (n) => String(+Number(n).toFixed(1)).replace(".", ",");
-  const skTool = drawing ? "sel" : ({ line: "line", arrow: "arrow", zigzag: "zig", marker: "mark", text: "text", pen: "pen" }[drawTool] || "sel");
+  const skTool = drawing ? "sel" : ({ line: "line", curveline: "lcur", arrow: "arrow", curvearrow: "acur", zigzag: "zig", marker: "mark", text: "text", pen: "pen" }[drawTool] || "sel");
   const skPanel = openPanel || "";
   const skComodin = skTeam === "c";
   const skRoleEff = skComodin ? "p" : skRole === "poseedor" ? "p" : "d";
@@ -1650,10 +1682,10 @@ export default function EIIEditor() {
   const pickTool = (k) => () => {
     setOpenPanel(null); setCxOpen(false); setDrawing(false);
     if (k === "sel") { setDrawTool(null); return; }
-    setDrawTool({ line: "line", arrow: "arrow", zig: "zigzag", mark: "marker", text: "text", pen: "pen" }[k]);
+    setDrawTool({ line: "line", lcur: "curveline", arrow: "arrow", acur: "curvearrow", zig: "zigzag", mark: "marker", text: "text", pen: "pen" }[k]);
   };
-  const SK_TOOLS = ["sel", "line", "arrow", "zig", "mark", "text", "pen"];
-  const CXO = ["line", "arrow", "zig", "mark", "pen"].includes(skTool);
+  const SK_TOOLS = ["sel", "line", "lcur", "arrow", "acur", "zig", "mark", "text", "pen"];
+  const CXO = ["line", "lcur", "arrow", "acur", "zig", "mark", "pen"].includes(skTool);
   const skColors = [["Amarillo", "#FACC15"], ["Rojo", "#EF4444"], ["Azul", "#3B82F6"], ["Verde", "#22C55E"], ["Naranja", "#F97316"], ["Morado", "#A855F7"], ["Blanco", "#F8FAFC"], ["Negro", "#0F172A"]];
   const curColor = (activeMarker?.color || drawColor || "").toUpperCase();
   const pickColor = (c) => {
@@ -1730,7 +1762,7 @@ export default function EIIEditor() {
     hd: { png: () => exportPNG(exportIncludeData), save: () => setShowSaveForm((s) => !s), info: () => setOpenPanel(openPanel === "info" ? null : "info"), reset: () => setShowNewTask(true), count: library.length },
     rail: {
       sel: skTool === "sel" && !skPanel ? RON : "", tools: skPanel === "tools" || (skTool !== "sel") ? RON : "", teams: skPanel === "teams" ? RON : "", leg: skPanel === "leg" ? "background:#101828;color:#fff;border-color:#101828" : "",
-      toolLabel: ({ line: "Línea", arrow: "Flecha", zig: "Zigzag", mark: "Zona", text: "Texto" })[skTool] || "Herramientas",
+      toolLabel: ({ line: "Línea", lcur: "Línea curva", arrow: "Flecha", acur: "Flecha curva", zig: "Zigzag", mark: "Zona", text: "Texto" })[skTool] || "Herramientas",
     },
     pickT: Object.fromEntries(SK_TOOLS.map((k) => [k, pickTool(k)])),
     tst: Object.fromEntries(SK_TOOLS.map((k) => [k, skTool === k ? "background:#101828;color:#fff;border-color:#101828" : ""])),
@@ -1773,13 +1805,13 @@ export default function EIIEditor() {
       style: "position:absolute;z-index:40;top:0;right:0;bottom:0;width:min(450px,94%);background:#fff;border-left:1px solid #E2E4DE;box-shadow:-12px 0 40px rgba(15,23,42,.18);padding:16px;overflow:auto;transition:transform .26s ease;box-sizing:border-box;" + (dataOpen ? "transform:none" : "transform:translateX(104%);visibility:hidden"),
     },
     cx: {
-      open: CXO, color: ["line", "arrow", "zig", "pen"].includes(skTool), mark: skTool === "mark",
+      open: CXO, color: ["line", "lcur", "arrow", "acur", "zig", "pen"].includes(skTool), mark: skTool === "mark",
       toggle: () => setCxOpen((o) => !o), label: cxOpen ? "Opciones ▴" : "Opciones ▾",
       btn: cxOpen ? "background:#101828;color:#fff;border-color:#101828" : "",
       style: "position:absolute;top:52px;right:12px;width:min(620px,calc(100% - 24px));max-height:calc(100% - 70px);overflow:auto;z-index:25;background:#fff;border:1px solid #E2E4DE;border-radius:14px;box-shadow:0 14px 40px rgba(15,23,42,.22);box-sizing:border-box;" + (CXO && cxOpen ? "" : "display:none"),
     },
     extra: {
-      line: skTool === "line" || skTool === "arrow" || skTool === "zig",
+      line: skTool === "line" || skTool === "lcur" || skTool === "arrow" || skTool === "acur" || skTool === "zig",
       styles: [["solid", "Continuo"], ["dashed", "Discontinuo"]].map(([k, label]) => ({ label, pick: () => setLineStyle(k), style: lineStyle === k ? skOn : skOff })),
       curve: { label: lineCurve ? "✓ Curva" : "Curva", pick: () => setLineCurve((c) => !c), style: lineCurve ? sOn : sOff },
     },
@@ -2155,7 +2187,22 @@ export default function EIIEditor() {
                         </g>
                       )}
                       {isActive("marker", m.id) && !drawTool && (
+                        <g transform={m.rotation ? `rotate(${m.rotation} ${m.x + m.w / 2} ${m.y + m.h / 2})` : undefined} data-noexport="1">
+                          {["nw", "n", "ne", "e", "se", "s", "sw", "w"].map((c) => {
+                            const hx = c.includes("w") ? m.x : c.includes("e") ? m.x + m.w : m.x + m.w / 2;
+                            const hy = c.includes("n") ? m.y : c.includes("s") ? m.y + m.h : m.y + m.h / 2;
+                            return (
+                              <g key={c} onPointerDown={startResizeMarker(m, c)} style={{ cursor: `${c}-resize`, touchAction: "none" }}>
+                                <rect x={hx - 15} y={hy - 15} width={30} height={30} fill="transparent" />
+                                <rect x={hx - 6} y={hy - 6} width={12} height={12} rx={2} fill="#fff" stroke="#0B6B45" strokeWidth={3} pointerEvents="none" />
+                              </g>
+                            );
+                          })}
+                        </g>
+                      )}
+                      {isActive("marker", m.id) && !drawTool && (
                         <>
+                          <ActBtn x={m.x + m.w - 76} y={m.y + 18} icon="dup" title="Duplicar" onDown={() => dupObj("marker", m.id)} />
                           <ActBtn x={m.x + m.w - 46} y={m.y + 18} icon="cw" title="Girar" onDown={() => rotateMarker(m.id)} />
                           <ActBtn x={m.x + m.w - 16} y={m.y + 18} icon="del" title="Eliminar" onDown={() => removeMarker(m.id)} />
                         </>
@@ -2211,7 +2258,8 @@ export default function EIIEditor() {
                           <circle cx={l.x2} cy={l.y2} r={8} fill="#0f172a" fillOpacity={0.9} stroke={color} strokeWidth={1.4} onPointerDown={startResizeLineEnd(l.id, 2)} style={{ cursor: "crosshair" }} />
                           <ActBtn x={midX - 32} y={midY} icon="ccw" title="Girar" onDown={() => rotateLine(l.id)} />
                           <ActBtn x={midX} y={midY} icon="cw" title="Invertir" onDown={() => flipLine(l.id)} />
-                          <ActBtn x={midX + 32} y={midY} icon="del" title="Eliminar" onDown={() => removeLine(l.id)} />
+                          <ActBtn x={midX + 32} y={midY} icon="dup" title="Duplicar" onDown={() => dupObj("line", l.id)} />
+                          <ActBtn x={midX + 64} y={midY} icon="del" title="Eliminar" onDown={() => removeLine(l.id)} />
                         </>
                       )}
                     </g>
@@ -2219,11 +2267,11 @@ export default function EIIEditor() {
                 })}
                 {lineDraft && (() => {
                   const dash = lineStyle === "dashed" ? "10 8" : undefined;
-                  const markerEnd = drawTool === "arrow" || drawTool === "zigzag" ? `url(#arrowhead-${drawColor.replace("#", "")})` : undefined;
+                  const markerEnd = drawTool === "arrow" || drawTool === "curvearrow" || drawTool === "zigzag" ? `url(#arrowhead-${drawColor.replace("#", "")})` : undefined;
                   let pathD = null;
                   if (drawTool === "zigzag") {
                     pathD = zigzagPathD(lineDraft.x1, lineDraft.y1, lineDraft.x2, lineDraft.y2);
-                  } else if (lineCurve) {
+                  } else if (lineCurve || drawTool === "curveline" || drawTool === "curvearrow") {
                     const { cx, cy } = curveControlPoint(lineDraft.x1, lineDraft.y1, lineDraft.x2, lineDraft.y2);
                     pathD = `M ${lineDraft.x1} ${lineDraft.y1} Q ${cx} ${cy} ${lineDraft.x2} ${lineDraft.y2}`;
                   }
@@ -2245,8 +2293,9 @@ export default function EIIEditor() {
                     {m.type === "biggoal" && <BigGoalArt x={m.x} y={m.y} rotation={m.rotation || 0} />}
                     {isActive("material", m.id) && (
                       <>
-                        <ActBtn x={m.x - 17} y={m.y - (m.type === "biggoal" ? 40 : 34)} icon="del" title="Eliminar" onDown={() => removeMaterial(m.id)} />
-                        <ActBtn x={m.x + 17} y={m.y - (m.type === "biggoal" ? 40 : 34)} icon="cw" title="Girar" onDown={() => rotateMaterial(m.id)} />
+                        <ActBtn x={m.x - 34} y={m.y - (m.type === "biggoal" ? 40 : 34)} icon="del" title="Eliminar" onDown={() => removeMaterial(m.id)} />
+                        <ActBtn x={m.x} y={m.y - (m.type === "biggoal" ? 40 : 34)} icon="dup" title="Duplicar" onDown={() => dupObj("material", m.id)} />
+                        <ActBtn x={m.x + 34} y={m.y - (m.type === "biggoal" ? 40 : 34)} icon="cw" title="Girar" onDown={() => rotateMaterial(m.id)} />
                       </>
                     )}
                   </g>
@@ -2256,8 +2305,9 @@ export default function EIIEditor() {
                     <MiniGoalArt x={g.x} y={g.y} rotation={g.rotation || 0} />
                     {isActive("goal", g.id) && (
                       <>
-                        <ActBtn x={g.x - 17} y={g.y - 28} icon="del" title="Eliminar" onDown={() => removeMiniGoal(g.id)} />
-                        <ActBtn x={g.x + 17} y={g.y - 28} icon="cw" title="Girar" onDown={() => rotateMiniGoal(g.id)} />
+                        <ActBtn x={g.x - 34} y={g.y - 28} icon="del" title="Eliminar" onDown={() => removeMiniGoal(g.id)} />
+                        <ActBtn x={g.x} y={g.y - 28} icon="dup" title="Duplicar" onDown={() => dupObj("goal", g.id)} />
+                        <ActBtn x={g.x + 34} y={g.y - 28} icon="cw" title="Girar" onDown={() => rotateMiniGoal(g.id)} />
                       </>
                     )}
                   </g>
@@ -2266,7 +2316,10 @@ export default function EIIEditor() {
                   <g key={b.id} onPointerDown={startMoveBall(b.id)} style={{ cursor: passThru ? "inherit" : "grab", pointerEvents: passThru ? "none" : undefined }}>
                     <BallArt x={b.x} y={b.y} />
                     {isActive("ball", b.id) && (
-                      <ActBtn x={b.x} y={b.y - 28} icon="del" title="Eliminar" onDown={() => removeBall(b.id)} />
+                      <>
+                        <ActBtn x={b.x - 17} y={b.y - 28} icon="del" title="Eliminar" onDown={() => removeBall(b.id)} />
+                        <ActBtn x={b.x + 17} y={b.y - 28} icon="dup" title="Duplicar" onDown={() => dupObj("ball", b.id)} />
+                      </>
                     )}
                   </g>
                 ))}
@@ -2280,8 +2333,9 @@ export default function EIIEditor() {
                     />
                     {isActive("player", p.id) && (
                       <>
-                        <ActBtn x={p.x - 17} y={p.y - 38} icon="edit" title="Posición" onDown={() => startEditPlayerPos(p)} />
-                        <ActBtn x={p.x + 17} y={p.y - 38} icon="del" title="Eliminar" onDown={() => removePlayer(p.id)} />
+                        <ActBtn x={p.x - 34} y={p.y - 38} icon="edit" title="Posición" onDown={() => startEditPlayerPos(p)} />
+                        <ActBtn x={p.x} y={p.y - 38} icon="dup" title="Duplicar" onDown={() => dupObj("player", p.id)} />
+                        <ActBtn x={p.x + 34} y={p.y - 38} icon="del" title="Eliminar" onDown={() => removePlayer(p.id)} />
                       </>
                     )}
                   </g>
@@ -2292,7 +2346,12 @@ export default function EIIEditor() {
                       x={k.x} y={k.y} team="keeper" role={null} label="PT" jersey={tokenStyle === "jersey"} scale={tokenScale} compact={compactTokens} rot={halfMode ? halfRot : 0}
                       onBodyDown={startMoveKeeper(k.id)}
                     />
-                    {isActive("keeper", k.id) && <ActBtn x={k.x} y={k.y - 38} icon="del" title="Eliminar" onDown={() => removeGoalkeeper(k.id)} />}
+                    {isActive("keeper", k.id) && (
+                      <>
+                        <ActBtn x={k.x - 17} y={k.y - 38} icon="del" title="Eliminar" onDown={() => removeGoalkeeper(k.id)} />
+                        <ActBtn x={k.x + 17} y={k.y - 38} icon="dup" title="Duplicar" onDown={() => dupObj("keeper", k.id)} />
+                      </>
+                    )}
                   </g>
                 ))}
                 {texts.map((t) => (
@@ -2306,8 +2365,9 @@ export default function EIIEditor() {
                     </text>
                     {isActive("text", t.id) && (
                       <>
-                        <ActBtn x={t.x - 17} y={t.y - 36} icon="edit" title="Editar" onDown={() => startEditText(t)} />
-                        <ActBtn x={t.x + 17} y={t.y - 36} icon="del" title="Eliminar" onDown={() => removeText(t.id)} />
+                        <ActBtn x={t.x - 34} y={t.y - 36} icon="edit" title="Editar" onDown={() => startEditText(t)} />
+                        <ActBtn x={t.x} y={t.y - 36} icon="dup" title="Duplicar" onDown={() => dupObj("text", t.id)} />
+                        <ActBtn x={t.x + 34} y={t.y - 36} icon="del" title="Eliminar" onDown={() => removeText(t.id)} />
                       </>
                     )}
                   </g>
