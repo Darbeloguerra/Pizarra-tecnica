@@ -207,7 +207,7 @@ export default function LibraryPage({ library, loaded, loadError, error, thresho
           })}
         </section>
       </main>
-      {classifying && <ClassifyDialog task={classifying} onClose={() => setClassifying(null)} onSave={async (id, c, d) => { if (await onClassify(id, c, d)) setClassifying(null); }} />}
+      {classifying && <ClassifyDialog task={classifying} onClose={() => setClassifying(null)} onSave={async (id, c, d, x) => { if (await onClassify(id, c, d, x)) setClassifying(null); }} />}
       {confirm && (
         <Modal title="Eliminar tarea" onClose={() => setConfirm(null)} width={380}>
           <span style={{ fontSize: 14, color: "#566070" }}>«{confirm.name}» se eliminará de la biblioteca compartida. No se puede deshacer.</span>
