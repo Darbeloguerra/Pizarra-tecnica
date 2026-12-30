@@ -63,11 +63,14 @@ export function adaptTask(t, thresholds) {
   const dos = dosage(st ? st.playerBand : null);
   const w = z ? Math.round(z.w / SCALE) : 105, h = z ? Math.round(z.h / SCALE) : 68;
   const cls = normClass(t.classification);
+  const ex = t.extras || {};
+  const clip = (v) => String(v || "").replace(/\s+/g, " ").trim().slice(0, 400);
+  const xs = [["Normas", ex.norms], ["Consignas", ex.cues], ["Importante", ex.important], ["Variante", ex.variant]].map(([l, v]) => [l, clip(v)]).filter(([, v]) => v);
   const dem = (t.summary && t.summary.demands && t.summary.demands[0]) || (st && st.quadrant) || null;
   return {
     id: t.id, t: t.name, tipo: cls.estrategia || cls.fase || "", min: dos.s * dos.m,
     serie: `${dos.s} × ${dos.m}′`, pausa: fmtPause(dos.p), esp: `${w} × ${h}`,
-    o: cls.objOf, d: cls.objDef, desc: (t.description || "").replace(/\s+/g, " ").trim(), norm: "", var: "",
+    o: cls.objOf, d: cls.objDef, desc: (t.description || "").replace(/\s+/g, " ").trim(), norm: xs.map(([l, v]) => l + ". " + v).join(" "), parts: xs.map(([l, v]) => ({ l, t: v })), var: "",
     area, view: [x0, y0, x1 - x0, y1 - y0], goals, seed: 1, mix: 0, slots, assign: { y: [], r: [], g: [], c: [], k: [] }, pos, posOn: players.some((p) => !!p.pos),
     // el dibujo completo de la tarea (flechas, líneas, marcadores, material, balones, textos...) para la hoja
     raw: { zones, players, markers: d.markers || [], lines: d.lines || [], pens: d.pens || [], materials: d.materials || [], miniGoals: d.miniGoals || [], balls: d.balls || [], texts: d.texts || [] },
