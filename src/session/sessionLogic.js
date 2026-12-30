@@ -49,6 +49,7 @@ const taskObj=(i)=>{const l=LIB(tasks[i]),sl=slotsOf(tasks[i]);return {i,empty:i
 const TO=[0,1,2,3,4,5].map(taskObj);
 // ---------- motor de reparto (simétrico, sin bloqueos)
 const est=(t,fs,w)=>Math.max(1,Math.ceil(t.length*fs*0.56/Math.max(w,1)+0.05));
+const nest=(l,fs,w)=>(l.parts||[]).reduce((a,p)=>a+est(p.l+'. '+p.t,fs,w),0);
 const GP=5;
 const LV=[{chips:1,fM:10,fL:10.5,lht:13.3,row:12.5,mF:{L:175,M:110},mW:{L:190,M:112}},
  {chips:0,fM:10,fL:10.5,lht:13.3,row:12.5,mF:{L:160,M:96},mW:{L:170,M:100}},
@@ -61,7 +62,7 @@ const comps=(k,maxc)=>{ if(k===0) return [{r:[],imb:0}]; const out=[], seen={};
 const rowNeed=(kd,c,ids,cw,lv,DS)=>{
   const V=LV[lv], W=(cw-GAP*(c-1))/c, L=kd==='L', pad=L?9:8, wide=c===1, fs=L?V.fL:V.fM, lht=V.lht;
   const fw=Math.round((W-2*pad)*0.4), iw=wide?W-2*pad-fw-10:W-2*pad;
-  const dl=Math.min(L?5:4,Math.max(...ids.map((j)=>est(TO[j].l.desc,fs,iw)))), nl=Math.min(5,Math.max(...ids.map((j)=>TO[j].l.norm?est(TO[j].l.norm,fs,iw):0)));
+  const dl=Math.min(L?5:4,Math.max(...ids.map((j)=>est(TO[j].l.desc,fs,iw)))), nl=Math.min(7,Math.max(...ids.map((j)=>nest(TO[j].l,fs,iw))));
   const rows=Math.max(1,...ids.filter((j)=>DS[j]).map((j)=>{const q=TO[j].slots;return Math.max(q.y.length,q.r.length,(q.g||[]).length,q.c.length+q.k.length);}));
   const anyD=ids.some((j)=>DS[j]), th=anyD?16+rows*V.row:20, tH=L?19:16, chH=V.chips?19:0, nb=V.chips?1:0;
   const text=17+tH+chH+dl*lht+nl*lht+th;
@@ -140,7 +141,7 @@ if(P.ok){ P.rows.forEach((r)=>{ const cells=[];
     // Ocupación racional: cada tarjeta usa solo el texto que realmente tiene y el resto se lo lleva el campo.
     let dlc=g.dl, nlc=g.nl, thc=g.th, nbc=g.nblk;
     if(!g.wide){ const iw=W-2*pad, rowsC=Math.max(1,o.slots.y.length,o.slots.r.length,o.slots.g.length,o.slots.c.length+o.slots.k.length);
-      dlc=l.desc?Math.min(g.dl,est(l.desc,g.fs,iw)):0; nlc=l.norm?Math.min(g.nl,est(l.norm,g.fs,iw)):0; thc=Math.min(g.th,o.des?16+rowsC*g.V.row:20);
+      dlc=l.desc?Math.min(g.dl,est(l.desc,g.fs,iw)):0; nlc=l.norm?Math.min(g.nl,nest(l,g.fs,iw)):0; thc=Math.min(g.th,o.des?16+rowsC*g.V.row:20);
       nbc=g.nblk-(dlc===0?1:0)-((g.nl>0&&nlc===0)?1:0); }
     if(g.wide){ bw=g.fw; bh=Math.round(H-2*pad); }
     else { const fixed=17+g.tH+g.chH+dlc*g.lht+nlc*g.lht+thc+(nbc-1)*GP+2*pad; bw=Math.round(W-2*pad); bh=Math.round(H-fixed); }
