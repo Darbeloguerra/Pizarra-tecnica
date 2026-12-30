@@ -70,7 +70,7 @@ export function adaptTask(t, thresholds) {
   return {
     id: t.id, t: t.name, tipo: cls.estrategia || cls.fase || "", min: dos.s * dos.m,
     serie: `${dos.s} × ${dos.m}′`, pausa: fmtPause(dos.p), esp: `${w} × ${h}`,
-    o: cls.objOf, d: cls.objDef, desc: (t.description || "").replace(/\s+/g, " ").trim(), norm: xs.map(([l, v]) => l + ". " + v).join(" "), parts: xs.map(([l, v]) => ({ l, t: v })), var: "",
+    o: cls.objOf, d: cls.objDef, desc: (t.description || "").replace(/\s+/g, " ").trim(), norm: xs.map(([l, v]) => l + ". " + v).join(" "), ex: { norms: clip(ex.norms), cues: clip(ex.cues), important: clip(ex.important), variant: clip(ex.variant) }, parts: xs.map(([l, v]) => ({ l, t: v })), var: "",
     area, view: [x0, y0, x1 - x0, y1 - y0], goals, seed: 1, mix: 0, slots, assign: { y: [], r: [], g: [], c: [], k: [] }, pos, posOn: players.some((p) => !!p.pos),
     // el dibujo completo de la tarea (flechas, líneas, marcadores, material, balones, textos...) para la hoja
     raw: { zones, players, markers: d.markers || [], lines: d.lines || [], pens: d.pens || [], materials: d.materials || [], miniGoals: d.miniGoals || [], balls: d.balls || [], texts: d.texts || [] },
