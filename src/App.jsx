@@ -124,6 +124,7 @@ export default function EIIEditor() {
   const [lines, setLines] = useState([]);
   const [nextLineId, setNextLineId] = useState(1);
   const [lineDraft, setLineDraft] = useState(null);
+  const [markerAsk, setMarkerAsk] = useState(null);
   const [markers, setMarkers] = useState([]);
   const [nextMarkerId, setNextMarkerId] = useState(1);
   const [markerDraft, setMarkerDraft] = useState(null);
@@ -641,7 +642,15 @@ export default function EIIEditor() {
           if (d.corner.includes("s")) h = Math.max(syp - y, MIN_ZONE_PX);
           if (d.corner.includes("w")) { const nx = Math.min(sxp, o.x + o.w - MIN_ZONE_PX); w = o.x + o.w - nx; x = nx; }
           if (d.corner.includes("n")) { const ny = Math.min(syp, o.y + o.h - MIN_ZONE_PX); h = o.y + o.h - ny; y = ny; }
-          return { ...m, x, y, w, h };
+          // Con la marca girada, el centro cambia al redimensionar: se recoloca para que el lado opuesto se quede fijo en pantalla.
+          const rot = ((o.rot || 0) * Math.PI) / 180, cs = Math.cos(rot), sn = Math.sin(rot);
+          const ax = d.corner.includes("e") ? o.x : d.corner.includes("w") ? o.x + o.w : o.x + o.w / 2;
+          const ay = d.corner.includes("s") ? o.y : d.corner.includes("n") ? o.y + o.h : o.y + o.h / 2;
+          const toW = (bx, by, bw, bh, px, py) => { const ccx = bx + bw / 2, ccy = by + bh / 2, ddx = px - ccx, ddy = py - ccy; return { x: ccx + ddx * cs - ddy * sn, y: ccy + ddx * sn + ddy * cs }; };
+          const nax = d.corner.includes("e") ? x : d.corner.includes("w") ? x + w : x + w / 2;
+          const nay = d.corner.includes("s") ? y : d.corner.includes("n") ? y + h : y + h / 2;
+          const w0 = toW(o.x, o.y, o.w, o.h, ax, ay), w1 = toW(x, y, w, h, nax, nay);
+          return { ...m, x: x + (w0.x - w1.x), y: y + (w0.y - w1.y), w, h };
         }));
       } else if (d.type === "moveMaterial") {
         setMaterials((ms) => ms.map((m) => {
@@ -701,6 +710,8 @@ export default function EIIEditor() {
             const id = nextMarkerId;
             setMarkers((ms) => [...ms, { id, ...md, shape: markerShape, color: drawColor }]);
             setNextMarkerId((n) => n + 1);
+            setActiveObj({ kind: "marker", id });
+            setMarkerAsk(id);
           }
           return null;
         });
@@ -2386,6 +2397,16 @@ export default function EIIEditor() {
           </div>
         </div>
       ) }} />
+      {markerAsk !== null && (
+        <div style={{ position: "fixed", left: "50%", bottom: 24, transform: "translateX(-50%)", zIndex: 80, background: "#fff", border: "1px solid #E2E4DE", borderRadius: 14, boxShadow: "0 14px 40px rgba(15,23,42,.28)", padding: 14, width: 340, maxWidth: "92vw", fontFamily: "inherit" }}>
+          <div style={{ fontSize: 15, fontWeight: 700, color: "#0F172A", marginBottom: 4 }}>¿Contabilizar datos en esta zona?</div>
+          <div style={{ fontSize: 13, color: "#475467", marginBottom: 12 }}>Puedes cambiarlo después en el panel de la zona.</div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" onClick={() => { setMarkers((ms) => ms.map((m) => (m.id === markerAsk ? { ...m, countsData: true } : m))); setMarkerAsk(null); }} style={{ flex: 1, height: 44, borderRadius: 10, border: "1px solid #0B6B45", background: "#0B6B45", color: "#fff", fontWeight: 700, fontSize: 14 }}>Sí, con datos</button>
+            <button type="button" onClick={() => setMarkerAsk(null)} style={{ flex: 1, height: 44, borderRadius: 10, border: "1px solid #98A2B3", background: "#fff", color: "#0F172A", fontWeight: 700, fontSize: 14 }}>No, solo marca</button>
+          </div>
+        </div>
+      )}
       {acctOpen && (
         <div style={{ position: "fixed", top: 56, right: 14, zIndex: 70, width: 220, background: "#fff", border: "1px solid #E2E4DE", borderRadius: 12, boxShadow: "0 14px 40px rgba(15,23,42,.22)", padding: 8, fontFamily: "Inter, sans-serif" }}>
           <div style={{ padding: "6px 10px 8px", fontSize: 13, fontWeight: 600, color: "#0F172A", borderBottom: "1px solid #E2E4DE" }}>{authedUser?.name}</div>
