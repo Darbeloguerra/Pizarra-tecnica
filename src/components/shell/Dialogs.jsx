@@ -30,7 +30,28 @@ export function Modal({ title, onClose, children, width = 420, dismissable = tru
   );
 }
 
-export function SaveDialog({ loadedTask, name, setName, classification, setClassification, description, setDescription, busy, error, onSave, onOverwrite, onClose }) {
+export const EXTRA_FIELDS = [["norms", "Normas"], ["cues", "Consignas"], ["important", "Importante"], ["variant", "Variante"]];
+export const cleanExtras = (x) => { const o = {}; EXTRA_FIELDS.forEach(([k]) => { const v = ((x && x[k]) || "").trim(); if (v) o[k] = v; }); return Object.keys(o).length ? o : null; };
+// Apartados opcionales de la descripción: normas, consignas, importante y variante. Salen en la hoja de sesión solo si se rellenan.
+function ExtraFields({ value, onChange }) {
+  const v = value || {};
+  const filled = EXTRA_FIELDS.some(([k]) => (v[k] || "").trim());
+  return (
+    <details open={filled} style={{ border: "1px solid #E2E4DE", borderRadius: 12, padding: "8px 12px" }}>
+      <summary style={{ fontSize: 14, color: "#0F172A", cursor: "pointer", minHeight: 36, display: "flex", alignItems: "center" }}>Normas, consignas, importante, variante (opcional)</summary>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, paddingTop: 8 }}>
+        {EXTRA_FIELDS.map(([k, label]) => (
+          <label key={k} style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, color: "#566070" }}>
+            {label}
+            <textarea value={v[k] || ""} onChange={(e) => onChange({ ...v, [k]: e.target.value })} rows={2} style={{ ...input, height: "auto", padding: 12, resize: "vertical", lineHeight: 1.4 }} />
+          </label>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+export function SaveDialog({ loadedTask, name, setName, classification, setClassification, description, setDescription, extras, setExtras, busy, error, onSave, onOverwrite, onClose }) {
   const [miss, setMiss] = useState(false);
   const guard = (fn) => () => { if (!classComplete(classification)) { setMiss(true); return; } setMiss(false); fn(); };
   return (
@@ -49,6 +70,7 @@ export function SaveDialog({ loadedTask, name, setName, classification, setClass
         Descripción (opcional)
         <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="Objetivo, normas, variantes…" style={{ ...input, height: "auto", padding: 12, resize: "vertical", lineHeight: 1.4 }} />
       </label>
+      <ExtraFields value={extras} onChange={setExtras} />
       <ClassificationFields value={classification} onChange={setClassification} />
       {miss && <span style={{ fontSize: 12, color: "#9F1239" }}>Elige la fase del juego y la estrategia didáctica para guardar.</span>}
       {error && <span style={{ fontSize: 12, color: "#9F1239" }}>{error}</span>}
@@ -192,6 +214,7 @@ export function RoleDialog({ next, teamLabel, onApply }) {
 export function ClassifyDialog({ task, onSave, onClose }) {
   const [c, setC] = useState(task.classification || null);
   const [d, setD] = useState(task.description || "");
+  const [ex, setEx] = useState(task.extras || {});
   const [miss, setMiss] = useState(false);
   return (
     <Modal title={`Editar «${task.name}»`} onClose={onClose} width={520}>
@@ -199,11 +222,12 @@ export function ClassifyDialog({ task, onSave, onClose }) {
         Descripción (opcional)
         <textarea value={d} onChange={(e) => setD(e.target.value)} rows={3} placeholder="Objetivo, normas, variantes…" style={{ ...input, height: "auto", padding: 12, resize: "vertical", lineHeight: 1.4 }} />
       </label>
+      <ExtraFields value={ex} onChange={setEx} />
       <ClassificationFields value={c} onChange={setC} />
       {miss && <span style={{ fontSize: 12, color: "#9F1239" }}>Elige la fase del juego y la estrategia didáctica.</span>}
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
         <button type="button" onClick={onClose} style={btn}>Cancelar</button>
-        <button type="button" onClick={() => { if (!classComplete(c)) { setMiss(true); return; } onSave(task.id, cleanClass(c), d.trim()); }} style={btnMain}>Guardar cambios</button>
+        <button type="button" onClick={() => { if (!classComplete(c)) { setMiss(true); return; } onSave(task.id, cleanClass(c), d.trim(), cleanExtras(ex)); }} style={btnMain}>Guardar cambios</button>
       </div>
     </Modal>
   );
