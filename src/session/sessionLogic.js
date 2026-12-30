@@ -21,7 +21,7 @@ const players=D.players.map((p)=>({d:p[0],name:p[1],line:p[2],s:statusOv[p[0]]??
 const byD={}; players.forEach((p)=>{byD[p.d]=p;});
 const short=(nm)=>{const a=nm.split(' ');return a.length<2?nm:a[0][0]+'. '+a.slice(1).join(' ');};
 const okP=(p)=>p&&(p.s==='d'||p.s==='p');
-const NOL=({id:-1,t:'Tarea sin elegir',tipo:'',min:10,serie:'',pausa:'',esp:'',o:[],d:[],desc:'',norm:'',var:'',area:[260,145,590,450],goals:[0,0],seed:1,mix:0,slots:{y:[],r:[],g:[],c:[],k:[]},assign:{y:[],r:[],g:[],c:[],k:[]},posOn:false});
+const NOL=({id:-1,t:'Tarea sin elegir',tipo:'',min:10,serie:'',pausa:'',esp:'',o:[],d:[],desc:'',norm:'',parts:[],var:'',area:[260,145,590,450],goals:[0,0],seed:1,mix:0,slots:{y:[],r:[],g:[],c:[],k:[]},assign:{y:[],r:[],g:[],c:[],k:[]},posOn:false});
 const LIB=(id)=>(id==null||id<0||!D.lib[id])?NOL:D.lib[id];
 const CT=(l,tm)=>{ const o=l&&l.tcol&&l.tcol[tm]; return o||{c:TC[tm],t:TXT[tm],n:TN[tm],ring:RING[tm]}; };
 const eiiOf=(l)=>{ if(l.eii!=null) return l.eii; const m=String(l.esp).match(/(\d+)\D+(\d+)/); const n=l.slots.y.length+l.slots.r.length+(l.slots.g||[]).length+l.slots.c.length; return m&&n?Math.round(m[1]*m[2]/n):0; };
@@ -58,7 +58,7 @@ const comps=(k,maxc)=>{ if(k===0) return [{r:[],imb:0}]; const out=[], seen={};
 const rowNeed=(kd,c,ids,cw,lv,DS)=>{
   const V=LV[lv], W=(cw-GAP*(c-1))/c, L=kd==='L', pad=L?9:8, wide=c===1, fs=L?V.fL:V.fM, lht=V.lht;
   const fw=Math.round((W-2*pad)*0.4), iw=wide?W-2*pad-fw-10:W-2*pad;
-  const dl=Math.min(L?5:4,Math.max(...ids.map((j)=>est(TO[j].l.desc,fs,iw)))), nl=Math.max(...ids.map((j)=>TO[j].l.norm?est('Normas. '+TO[j].l.norm,fs,iw):0));
+  const dl=Math.min(L?5:4,Math.max(...ids.map((j)=>est(TO[j].l.desc,fs,iw)))), nl=Math.min(5,Math.max(...ids.map((j)=>TO[j].l.norm?est(TO[j].l.norm,fs,iw):0)));
   const rows=Math.max(1,...ids.filter((j)=>DS[j]).map((j)=>{const q=TO[j].slots;return Math.max(q.y.length,q.r.length,(q.g||[]).length,q.c.length+q.k.length);}));
   const anyD=ids.some((j)=>DS[j]), th=anyD?16+rows*V.row:20, tH=L?19:16, chH=V.chips?19:0, nb=V.chips?1:0;
   const text=17+tH+chH+dl*lht+nl*lht+th;
@@ -137,7 +137,7 @@ if(P.ok){ P.rows.forEach((r)=>{ const cells=[];
     // Ocupación racional: cada tarjeta usa solo el texto que realmente tiene y el resto se lo lleva el campo.
     let dlc=g.dl, nlc=g.nl, thc=g.th, nbc=g.nblk;
     if(!g.wide){ const iw=W-2*pad, rowsC=Math.max(1,o.slots.y.length,o.slots.r.length,o.slots.g.length,o.slots.c.length+o.slots.k.length);
-      dlc=l.desc?Math.min(g.dl,est(l.desc,g.fs,iw)):0; nlc=l.norm?Math.min(g.nl,est('Normas. '+l.norm,g.fs,iw)):0; thc=Math.min(g.th,o.des?16+rowsC*g.V.row:20);
+      dlc=l.desc?Math.min(g.dl,est(l.desc,g.fs,iw)):0; nlc=l.norm?Math.min(g.nl,est(l.norm,g.fs,iw)):0; thc=Math.min(g.th,o.des?16+rowsC*g.V.row:20);
       nbc=g.nblk-(dlc===0?1:0)-((g.nl>0&&nlc===0)?1:0); }
     if(g.wide){ bw=g.fw; bh=Math.round(H-2*pad); }
     else { const fixed=17+g.tH+g.chH+dlc*g.lht+nlc*g.lht+thc+(nbc-1)*GP+2*pad; bw=Math.round(W-2*pad); bh=Math.round(H-fixed); }
@@ -171,7 +171,7 @@ if(P.ok){ P.rows.forEach((r)=>{ const cells=[];
       isP:L, ribSt:`background:${AC};color:#fff;font-size:8.5px;font-weight:800;letter-spacing:.1em;border-radius:99px;padding:1px 9px;white-space:nowrap`, tipo:l.tipo?l.tipo+' · ':'', esp:l.esp+' m · EII '+eiiOf(l), serie:CF(j).s+' × '+CF(j).m+'′ · '+CF(j).tot+'′'+(g.W>330&&CF(j).p>0?' · pausa '+fmtP(CF(j).p):''), t:l.t, tsz:`color:${L?AC:INK};font-size:${L?17:13.5}px;font-weight:800;line-height:1.1;height:${g.tH}px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none`,
       chips, chst:g.chH?'display:flex;gap:3px;flex-wrap:nowrap;height:19px;overflow:hidden;align-content:flex-start;flex:none;align-items:center':'display:none',
       desc:l.desc, dsst:dlc===0?'display:none':`font-size:${g.fs}px;line-height:${g.lht/g.fs};height:${(dlc*g.lht).toFixed(1)}px;overflow:hidden;flex:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${dlc}`,
-      norm:l.norm, nost:nlc?`font-size:${g.fs}px;line-height:${g.lht/g.fs};height:${(nlc*g.lht).toFixed(1)}px;overflow:hidden;flex:none`:'display:none',
+      norm:l.norm, nparts:l.parts||[], nost:nlc?`font-size:${g.fs}px;line-height:${g.lht/g.fs};height:${(nlc*g.lht).toFixed(1)}px;overflow:hidden;flex:none`:'display:none',
       des:o.des, nodes:!o.des, th:`height:${thc}px;flex:none;overflow:hidden`, cols, colst:`display:grid;grid-template-columns:repeat(${colsRaw.length},1fr);gap:0`, sum
     });
   });
