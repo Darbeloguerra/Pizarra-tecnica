@@ -34,7 +34,7 @@ import TeamPage from "./team/TeamPage.jsx";
 import HomePage from "./home/HomePage.jsx";
 import useCloudSync from "./lib/useCloudSync.js";
 import { loadTeams, saveTeams, activeTeam, teamComplete } from "./team/teamStore.js";
-import { CloseTabDialog, NewTaskDialog, SaveDialog, TextDialog, PosDialog, SettingsDialog, PngDialog, GifDialog, RoleDialog } from "./components/shell/Dialogs.jsx";
+import { CloseTabDialog, NewTaskDialog, SaveDialog, cleanExtras, TextDialog, PosDialog, SettingsDialog, PngDialog, GifDialog, RoleDialog } from "./components/shell/Dialogs.jsx";
 const migratePens = (arr) => (arr || []).map((q) => (q.type ? q : { id: q.id, type: "free", pts: q.pts, col: q.color }));
 
 export default function EIIEditor() {
@@ -290,11 +290,13 @@ export default function EIIEditor() {
   const [saveNameDraft, setSaveNameDraft] = useState("");
   const [classDraft, setClassDraft] = useState(null);
   const [descDraft, setDescDraft] = useState("");
+  const [extraDraft, setExtraDraft] = useState({});
   useEffect(() => {
     if (showSaveForm) {
       const lt = library.find((t) => t.id === loadedTaskId) || {};
       setClassDraft(lt.classification || null);
       setDescDraft(lt.description || "");
+      setExtraDraft(lt.extras || {});
     }
   }, [showSaveForm]); // eslint-disable-line react-hooks/exhaustive-deps
   const [libFilter, setLibFilter] = useState({ demand: "all", minPlayers: "", maxPlayers: "" });
@@ -1204,6 +1206,7 @@ export default function EIIEditor() {
         },
         ...(cleanClass(classDraft) ? { classification: cleanClass(classDraft) } : {}),
         ...(descDraft.trim() ? { description: descDraft.trim() } : {}),
+        ...(cleanExtras(extraDraft) ? { extras: cleanExtras(extraDraft) } : {}),
         data: { zones, players, goalkeepers, balls, miniGoals, lines, markers, materials, texts, pens, frames: anim.exportFrames(), view: { mode: viewMode, side: halfSide } },
       };
       const newLib = [task, ...fresh];
@@ -1245,6 +1248,7 @@ export default function EIIEditor() {
               savedAt: Date.now(),
               classification: cleanClass(classDraft),
               description: descDraft.trim() || undefined,
+              extras: cleanExtras(extraDraft) || undefined,
               summary: {
                 zoneCount: zones.length,
                 dims: zones.map((z) => `${(z.w / SCALE).toFixed(1)}×${(z.h / SCALE).toFixed(1)}m`),
@@ -1439,14 +1443,14 @@ export default function EIIEditor() {
     const ok = await persistLibrary(newLib);
     if (ok) setLibrary(newLib);
   };
-  const classifyTask = async (id, classification, description) => {
+  const classifyTask = async (id, classification, description, extras) => {
     setLibError(null);
     const fresh = await fetchFreshListOrNull("getTasks");
     if (fresh === null) {
       setLibError("No se pudo comprobar la biblioteca (sin conexión). No se ha cambiado nada: inténtalo de nuevo.");
       return false;
     }
-    const newLib = fresh.map((t) => { if (t.id !== id) return t; const { classification: _o, description: _d, ...rest } = t; return { ...rest, ...(classification ? { classification } : {}), ...(description ? { description } : {}) }; });
+    const newLib = fresh.map((t) => { if (t.id !== id) return t; const { classification: _o, description: _d, extras: _x, ...rest } = t; return { ...rest, ...(classification ? { classification } : {}), ...(description ? { description } : {}), ...(extras ? { extras } : {}) }; });
     const ok = await persistLibrary(newLib);
     if (ok) setLibrary(newLib);
     return ok;
@@ -1955,7 +1959,7 @@ export default function EIIEditor() {
         <NewTaskDialog loadedTask={loadedTask} onClose={() => setShowNewTask(false)} onSaveFirst={() => { setShowNewTask(false); setShowSaveForm(true); }} onNew={() => { reset(); setShowNewTask(false); say("Nueva tarea"); }} />
       )}
       {showSaveForm && (
-        <SaveDialog key={String(loadedTaskId)} classification={classDraft} setClassification={setClassDraft} description={descDraft} setDescription={setDescDraft} loadedTask={loadedTask} name={saveNameDraft} setName={setSaveNameDraft} busy={libBusy} error={libError} onSave={saveCurrentTask} onOverwrite={overwriteCurrentTask} onClose={() => setShowSaveForm(false)} />
+        <SaveDialog key={String(loadedTaskId)} classification={classDraft} setClassification={setClassDraft} description={descDraft} setDescription={setDescDraft} extras={extraDraft} setExtras={setExtraDraft} loadedTask={loadedTask} name={saveNameDraft} setName={setSaveNameDraft} busy={libBusy} error={libError} onSave={saveCurrentTask} onOverwrite={overwriteCurrentTask} onClose={() => setShowSaveForm(false)} />
       )}
       {editingTextId !== null && (
         <TextDialog value={editTextDraft} setValue={setEditTextDraft} onOk={commitEditText} onClose={() => setEditingTextId(null)} />
