@@ -124,7 +124,7 @@ export default function EIIEditor() {
   const [lines, setLines] = useState([]);
   const [nextLineId, setNextLineId] = useState(1);
   const [lineDraft, setLineDraft] = useState(null);
-  const [markerAsk, setMarkerAsk] = useState(null);
+  const [zoneAsk, setZoneAsk] = useState(null);
   const [markers, setMarkers] = useState([]);
   const [nextMarkerId, setNextMarkerId] = useState(1);
   const [markerDraft, setMarkerDraft] = useState(null);
@@ -638,8 +638,8 @@ export default function EIIEditor() {
         setMarkers((ms) => ms.map((m) => {
           if (m.id !== d.id) return m;
           let { x, y, w, h } = o;
-          if (d.corner.includes("e")) w = Math.max(sxp - x, MIN_ZONE_PX);
-          if (d.corner.includes("s")) h = Math.max(syp - y, MIN_ZONE_PX);
+          if (d.corner.includes("e")) w = clamp(sxp - x, MIN_ZONE_PX, VB_W - x);
+          if (d.corner.includes("s")) h = clamp(syp - y, MIN_ZONE_PX, VB_H - y);
           if (d.corner.includes("w")) { const nx = Math.min(sxp, o.x + o.w - MIN_ZONE_PX); w = o.x + o.w - nx; x = nx; }
           if (d.corner.includes("n")) { const ny = Math.min(syp, o.y + o.h - MIN_ZONE_PX); h = o.y + o.h - ny; y = ny; }
           // Con la marca girada, el centro cambia al redimensionar: se recoloca para que el lado opuesto se quede fijo en pantalla.
@@ -672,6 +672,7 @@ export default function EIIEditor() {
             setSelectedZoneId(id);
             setNextZoneId((n) => n + 1);
             if (viewMode === "blank") setZoomedZoneId(id);
+            else setZoneAsk(id);
           } else {
             // Un toque sin arrastrar sobre una zona ya hecha: la selecciona y apaga Manual
             // para que salgan las asas y la cruz roja de eliminar.
@@ -710,8 +711,7 @@ export default function EIIEditor() {
             const id = nextMarkerId;
             setMarkers((ms) => [...ms, { id, ...md, shape: markerShape, color: drawColor }]);
             setNextMarkerId((n) => n + 1);
-            setActiveObj({ kind: "marker", id });
-            setMarkerAsk(id);
+
           }
           return null;
         });
@@ -2397,13 +2397,25 @@ export default function EIIEditor() {
           </div>
         </div>
       ) }} />
-      {markerAsk !== null && (
+      {zoneAsk !== null && (
         <div style={{ position: "fixed", left: "50%", bottom: 24, transform: "translateX(-50%)", zIndex: 80, background: "#fff", border: "1px solid #E2E4DE", borderRadius: 14, boxShadow: "0 14px 40px rgba(15,23,42,.28)", padding: 14, width: 340, maxWidth: "92vw", fontFamily: "inherit" }}>
-          <div style={{ fontSize: 15, fontWeight: 700, color: "#0F172A", marginBottom: 4 }}>¿Contabilizar datos en esta zona?</div>
-          <div style={{ fontSize: 13, color: "#475467", marginBottom: 12 }}>Puedes cambiarlo después en el panel de la zona.</div>
+          <div style={{ fontSize: 15, fontWeight: 700, color: "#0F172A", marginBottom: 4 }}>¿Contabilizar datos internos de la zona?</div>
+          <div style={{ fontSize: 13, color: "#475467", marginBottom: 12 }}>Si no, queda como zona de color (solo delimita el espacio).</div>
           <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" onClick={() => { setMarkers((ms) => ms.map((m) => (m.id === markerAsk ? { ...m, countsData: true } : m))); setMarkerAsk(null); }} style={{ flex: 1, height: 44, borderRadius: 10, border: "1px solid #0B6B45", background: "#0B6B45", color: "#fff", fontWeight: 700, fontSize: 14 }}>Sí, con datos</button>
-            <button type="button" onClick={() => setMarkerAsk(null)} style={{ flex: 1, height: 44, borderRadius: 10, border: "1px solid #98A2B3", background: "#fff", color: "#0F172A", fontWeight: 700, fontSize: 14 }}>No, solo marca</button>
+            <button type="button" onClick={() => setZoneAsk(null)} style={{ flex: 1, height: 44, borderRadius: 10, border: "1px solid #0B6B45", background: "#0B6B45", color: "#fff", fontWeight: 700, fontSize: 14 }}>Sí, con datos</button>
+            <button type="button" onClick={() => {
+              const z = zones.find((q) => q.id === zoneAsk);
+              if (z) {
+                const id = nextMarkerId;
+                setZones((zs) => zs.filter((q) => q.id !== z.id));
+                setSelectedZoneId(null);
+                setMarkers((ms) => [...ms, { id, x: z.x, y: z.y, w: z.w, h: z.h, shape: "rect", color: drawColor, rotation: 0, countsData: false }]);
+                setNextMarkerId((n) => n + 1);
+                setActiveObj({ kind: "marker", id });
+                setDrawing(false);
+              }
+              setZoneAsk(null);
+            }} style={{ flex: 1, height: 44, borderRadius: 10, border: "1px solid #98A2B3", background: "#fff", color: "#0F172A", fontWeight: 700, fontSize: 14 }}>No, zona de color</button>
           </div>
         </div>
       )}
