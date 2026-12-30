@@ -17,12 +17,15 @@ const orient=st.orient??'h', sess=(st.sess??[null,null,null,null]).map((x)=>(x!=
 const princ=st.princ??[n-1], tasks=sess.map((x)=>x==null?-1:x).concat([-1,-1,-1,-1,-1,-1]), tab=st.tab??'plantilla';
 const sel=Math.max(0,Math.min(st.sel??0,n-1)), statusOv=st.status??{}, msg=st.msg??'';
 const libS=st.libS??{};
+const xS=st.xS??{};
+const XK=[['norms','Normas'],['cues','Consignas'],['important','Importante'],['variant','Variante']];
+const exOf=(id)=>{ const b=(D.lib[id]&&D.lib[id].ex)||{}, o=xS[id]||{}; const r={}; XK.forEach(([k])=>{ r[k]=o[k]!==undefined?o[k]:(b[k]||''); }); return r; };
 const players=D.players.map((p)=>({d:p[0],name:p[1],line:p[2],s:statusOv[p[0]]??p[3],why:p[4],base:p[3]}));
 const byD={}; players.forEach((p)=>{byD[p.d]=p;});
 const short=(nm)=>{const a=nm.split(' ');return a.length<2?nm:a[0][0]+'. '+a.slice(1).join(' ');};
 const okP=(p)=>p&&(p.s==='d'||p.s==='p');
 const NOL=({id:-1,t:'Tarea sin elegir',tipo:'',min:10,serie:'',pausa:'',esp:'',o:[],d:[],desc:'',norm:'',parts:[],var:'',area:[260,145,590,450],goals:[0,0],seed:1,mix:0,slots:{y:[],r:[],g:[],c:[],k:[]},assign:{y:[],r:[],g:[],c:[],k:[]},posOn:false});
-const LIB=(id)=>(id==null||id<0||!D.lib[id])?NOL:D.lib[id];
+const LIB=(id)=>{ if(id==null||id<0||!D.lib[id]) return NOL; const l=D.lib[id]; if(!xS[id]) return l; const e=exOf(id); const ps=XK.map(([k,lb])=>({l:lb,t:String(e[k]||'').replace(/\s+/g,' ').trim().slice(0,400)})).filter((x)=>x.t); return {...l,parts:ps,norm:ps.map((x)=>x.l+'. '+x.t).join(' ')}; };
 const CT=(l,tm)=>{ const o=l&&l.tcol&&l.tcol[tm]; return o||{c:TC[tm],t:TXT[tm],n:TN[tm],ring:RING[tm]}; };
 const eiiOf=(l)=>{ if(l.eii!=null) return l.eii; const m=String(l.esp).match(/(\d+)\D+(\d+)/); const n=l.slots.y.length+l.slots.r.length+(l.slots.g||[]).length+l.slots.c.length; return m&&n?Math.round(m[1]*m[2]/n):0; };
 const slotsOf=(id)=>{ if(id==null||id<0||!D.lib[id]) return {slots:NOL.slots,posOn:false}; const o=libS[id];return o?{...o,slots:{g:[],...o.slots}}:{slots:{g:[],...D.lib[id].slots},posOn:D.lib[id].posOn};};
@@ -327,6 +330,7 @@ const sessRows=sess.map((id,i)=>({has:id!=null,k:'T'+(i+1),ctl:id==null?[]:(()=>
   kst:`flex:none;width:26px;font-weight:800;font-size:13px;color:${D2}`, nst:'flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25',
   rotTxt:id==null?'':'Campo: '+(rotS[id]!=null?({h:'horizontal',l:'vertical · izquierda',r:'vertical · derecha'}[rotS[id]]):'automático ('+(rotOf(id)?'vertical':'horizontal')+')'),
   rot:()=>{ if(id==null) return; const nx={undefined:'h',h:'l',l:'r',r:undefined}[rotS[id]]; const m={...rotS}; if(nx===undefined) delete m[id]; else m[id]=nx; set({rotS:m}); },
+  xf:id==null?[]:XK.map(([k,lb])=>({l:lb,val:exOf(id)[k],on:(e)=>set({xS:{...xS,[id]:{...(xS[id]||{}),[k]:e.target.value}}})})), xopen:id!=null&&XK.some(([k])=>String(exOf(id)[k]||'').trim()!==''),
   rst:`flex:1;height:30px;border-radius:8px;border:1.5px solid ${BD};background:#fff;color:${INK};font-weight:700;font-size:11px;font-family:${FONT};cursor:pointer`,
   open:()=>env.openPick(i),up:()=>moveTask(i,-1),dn:()=>moveTask(i,1),
   ust:`width:30px;height:30px;border-radius:7px;border:1.5px solid ${BD};background:#fff;color:${i===0?'#C5CCC7':INK};font-size:12px;font-weight:800;cursor:pointer;font-family:${FONT}`,
@@ -339,9 +343,9 @@ const meta=st.meta??{mes:'',micro:'',num:'',id:null,estado:'borrador'};
 const metaOk=!!(meta.mes&&meta.micro&&meta.num);
 const sesAll=env.sessions||[];
 const dupOf=(num,id)=>sesAll.find((x)=>x.num===Number(num)&&x.id!==id);
-const snapNow=()=>({orient,sess:sess.slice(),des:des.slice(),princ:princ.slice(),asg:JSON.parse(JSON.stringify(asgRaw)),mk:JSON.parse(JSON.stringify(mkRaw)),cfg:[0,1,2,3,4,5].map((i)=>{const c=CF(i);return {s:c.s,m:c.m,p:c.p};}),status:{...statusOv},libS:JSON.parse(JSON.stringify(libS)),rotS:{...rotS}});
+const snapNow=()=>({orient,sess:sess.slice(),des:des.slice(),princ:princ.slice(),asg:JSON.parse(JSON.stringify(asgRaw)),mk:JSON.parse(JSON.stringify(mkRaw)),cfg:[0,1,2,3,4,5].map((i)=>{const c=CF(i);return {s:c.s,m:c.m,p:c.p};}),status:{...statusOv},libS:JSON.parse(JSON.stringify(libS)),rotS:{...rotS},xS:JSON.parse(JSON.stringify(xS))});
 const discardOk=()=>!(!meta.id&&sess.some((id)=>id!=null))||typeof window==='undefined'||window.confirm('Tienes una sesión sin guardar y se perdería. ¿Continuar?');
-const loadSes=(rec,extra)=>{ const q=rec.snap; set({orient:q.orient,sess:q.sess.slice(),des:q.des.slice(),princ:q.princ.slice(),asg:q.asg?JSON.parse(JSON.stringify(q.asg)):undefined,mk:q.mk?JSON.parse(JSON.stringify(q.mk)):undefined,cfg:q.cfg?q.cfg.map((c)=>({...c})):undefined,status:q.status?{...q.status}:{},libS:q.libS?JSON.parse(JSON.stringify(q.libS)):{},rotS:q.rotS?{...q.rotS}:{},sel:0,pickSlot:null,libOpen:false,dlg:null,msg:'',smsg:'',tab:'tareas',meta:{mes:rec.mes,micro:rec.micro,num:rec.num,id:rec.id,estado:rec.estado},...(extra||{})}); };
+const loadSes=(rec,extra)=>{ const q=rec.snap; set({orient:q.orient,sess:q.sess.slice(),des:q.des.slice(),princ:q.princ.slice(),asg:q.asg?JSON.parse(JSON.stringify(q.asg)):undefined,mk:q.mk?JSON.parse(JSON.stringify(q.mk)):undefined,cfg:q.cfg?q.cfg.map((c)=>({...c})):undefined,status:q.status?{...q.status}:{},libS:q.libS?JSON.parse(JSON.stringify(q.libS)):{},rotS:q.rotS?{...q.rotS}:{},xS:q.xS?JSON.parse(JSON.stringify(q.xS)):{},sel:0,pickSlot:null,libOpen:false,dlg:null,msg:'',smsg:'',tab:'tareas',meta:{mes:rec.mes,micro:rec.micro,num:rec.num,id:rec.id,estado:rec.estado},...(extra||{})}); };
 const saveSes=(estado)=>{ if(!metaOk){ set({smsg:'Para guardar hacen falta Mes, Microciclo y Nº de sesión.',smOk:false}); return; } const d=dupOf(meta.num,meta.id); if(d){ set({smsg:`Ya existe la sesión ${d.num} (Microciclo ${d.micro}, ${d.mes}).`,smOk:false}); return; }
   const id=meta.id||('s'+Date.now()), rec={id,mes:meta.mes,micro:Number(meta.micro),num:Number(meta.num),estado,snap:snapNow()};
   env.setSessions(meta.id?sesAll.map((x)=>x.id===id?rec:x):sesAll.concat([rec])); set({meta:{...meta,id,estado,micro:Number(meta.micro),num:Number(meta.num)},smsg:estado==='hecha'?'Sesión terminada y guardada.':'Borrador guardado. Puedes seguirla cuando quieras.',smOk:true}); };
