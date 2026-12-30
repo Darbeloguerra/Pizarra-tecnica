@@ -218,7 +218,7 @@ const legend=(()=>{ const seen={}, out=[]; const add=(c,nm)=>{ if(seen[nm+c]) re
 const sc=Math.max(0.3,Math.min(1,(((env.area&&env.area.w)||1208)-32)/W,(((env.area&&env.area.h)||900)-32)/H)), shW=Math.round(W*sc), shH=Math.round(H*sc);
 const doPdf=async()=>{
   if(st.pdfBusy) return;
-  set({pdfBusy:true,pdfMsg:'Generando PDF…'});
+  set({pdfBusy:true,pdfMsg:'Generando PDF…',pdfSig:sigNow});
   const S=2.5, w=W, h=H, ori=orient==='h'?'horizontal':'vertical', name='Sesion-'+(meta.num||'x')+'-'+ori+'.pdf';
   const toJpg=(c)=>new Promise((res,rej)=>{ try{ c.toBlob((b)=>b?res(b):rej(new Error('blob')),'image/jpeg',0.92); }catch(e){ rej(e); } });
   const fontCss=async()=>{ try{ if(window.__pzFont!==undefined) return window.__pzFont; const css=await (await fetch('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap')).text(); const blocks=css.split('/*').filter((b)=>/^\s*latin\s*\*\//.test(b)); const cache={}; let out=''; for(const b of blocks){ const m=b.match(/url\((https:[^)]+)\)/); if(!m) continue; if(!cache[m[1]]){ const buf=await (await fetch(m[1])).arrayBuffer(); let bin=''; const u=new Uint8Array(buf); for(let k=0;k<u.length;k+=8192) bin+=String.fromCharCode.apply(null,u.subarray(k,k+8192)); cache[m[1]]='data:font/woff2;base64,'+btoa(bin); } out+=b.replace(/^[^@]*/,'').replace(m[1],cache[m[1]]); } window.__pzFont=out; return out; }catch(e){ window.__pzFont=''; return ''; } };
@@ -345,6 +345,8 @@ const metaOk=!!(meta.mes&&meta.micro&&meta.num);
 const sesAll=env.sessions||[];
 const dupOf=(num,id)=>sesAll.find((x)=>x.num===Number(num)&&x.id!==id);
 const snapNow=()=>({orient,sess:sess.slice(),des:des.slice(),princ:princ.slice(),asg:JSON.parse(JSON.stringify(asgRaw)),mk:JSON.parse(JSON.stringify(mkRaw)),cfg:[0,1,2,3,4,5].map((i)=>{const c=CF(i);return {s:c.s,m:c.m,p:c.p};}),status:{...statusOv},libS:JSON.parse(JSON.stringify(libS)),rotS:{...rotS},xS:JSON.parse(JSON.stringify(xS))});
+const sigNow=JSON.stringify([snapNow(),meta,orient]);
+const pdfStale=!!st.pdfUrl&&!st.pdfBusy&&st.pdfSig!==sigNow;
 const discardOk=()=>!(!meta.id&&sess.some((id)=>id!=null))||typeof window==='undefined'||window.confirm('Tienes una sesión sin guardar y se perdería. ¿Continuar?');
 const loadSes=(rec,extra)=>{ const q=rec.snap; set({orient:q.orient,sess:q.sess.slice(),des:q.des.slice(),princ:q.princ.slice(),asg:q.asg?JSON.parse(JSON.stringify(q.asg)):undefined,mk:q.mk?JSON.parse(JSON.stringify(q.mk)):undefined,cfg:q.cfg?q.cfg.map((c)=>({...c})):undefined,status:q.status?{...q.status}:{},libS:q.libS?JSON.parse(JSON.stringify(q.libS)):{},rotS:q.rotS?{...q.rotS}:{},xS:q.xS?JSON.parse(JSON.stringify(q.xS)):{},sel:0,pickSlot:null,libOpen:false,dlg:null,msg:'',smsg:'',tab:'tareas',meta:{mes:rec.mes,micro:rec.micro,num:rec.num,id:rec.id,estado:rec.estado},...(extra||{})}); };
 const saveSes=(estado)=>{ if(!metaOk){ set({smsg:'Para guardar hacen falta Mes, Microciclo y Nº de sesión.',smOk:false}); return; } const d=dupOf(meta.num,meta.id); if(d){ set({smsg:`Ya existe la sesión ${d.num} (Microciclo ${d.micro}, ${d.mes}).`,smOk:false}); return; }
@@ -457,10 +459,10 @@ const plRows=players.slice().sort((a,b)=>LORD[a.line]-LORD[b.line]||a.d-b.d).map
 return {
   exitStudio:env.exit, goTeams:env.goTeams, acc:AC, accS:ACS, club:env.club, footDate:env.footDate, isH:tab==='hoja', isT:tab==='tareas', isPick:pickMode, showLib, libTasks, libSes, libTabs, libTabsV:pickMode?[]:libTabs, showTabs:!pickMode, libNote:'Mes, Microciclo y Nº de sesión son obligatorios para registrar una sesión.', pickMode, sesStrip, metaSheet, sesRowsL, ...sesFilt, dlgV, pickTitle, back:()=>set({pickSlot:null,libOpen:false}), nBtnsT, sessRows, nTxt, isE:tab==='equipos', isPl:tab==='plantilla', tabs, orBtns, pBtns, taskRows, okBox, okSt:`font-size:11.5px;font-weight:700;color:${P.ok?D2:'#B42318'}`, msgs,
   allAvail, taskList, groups, posToggle, autoFill, clearAll, bal, filled:`${filled}/${totalS} plazas asignadas`, selTitle:`T${sel+1} · ${cur.l.t}`, equipoNote, desBtn, plRows,
-  dotHead, sheetDims, rowsOut, tline, card, doPdf, sharePdf:async()=>{ const q=window.__pzPdf; if(!q) return;
+  dotHead, sheetDims, rowsOut, tline, card, doPdf, sharePdf:async()=>{ const q=window.__pzPdf; if(!q||pdfStale) return;
     try{ const f=new File([q.blob],q.name,{type:'application/pdf'}); if(navigator.canShare&&navigator.canShare({files:[f]})){ await navigator.share({files:[f],title:q.name}); return; } }catch(e){ if(e&&e.name==='AbortError') return; }
     try{ const a=document.createElement('a'); a.href=q.url; a.download=q.name; document.body.appendChild(a); a.click(); setTimeout(()=>a.remove(),500); }catch(e2){ window.open(q.url,'_blank'); } },
-  pdfBtn:st.pdfBusy?'Generando PDF…':'⬇ Descargar PDF · A4 '+(orient==='h'?'horizontal':'vertical'), pdfHint:st.pdfMsg||'Un clic: se genera y se descarga la hoja en A4 con lo que ves ahora.', pdfUrl:st.pdfUrl||'', hasPdf:!!st.pdfUrl, pdfName:st.pdfName||'sesion.pdf', sections, avail:`${avail} disp. + ${part} parc. · ${players.length} total`, bajas, parc, legend, nt:'T1…T'+n+':',
+  pdfBtn:st.pdfBusy?'Generando PDF…':'⬇ Descargar PDF · A4 '+(orient==='h'?'horizontal':'vertical'), pdfHint:pdfStale?'⚠ La hoja ha cambiado desde el último PDF. Pulsa «Descargar PDF» para generarlo de nuevo.':st.pdfMsg||'Un clic: se genera y se descarga la hoja en A4 con lo que ves ahora.', pdfUrl:st.pdfUrl||'', hasPdf:!!st.pdfUrl&&!pdfStale, pdfName:st.pdfName||'sesion.pdf', sections, avail:`${avail} disp. + ${part} parc. · ${players.length} total`, bajas, parc, legend, nt:'T1…T'+n+':',
   wrapSt:`flex:1;min-width:0;display:flex;align-items:center;justify-content:center;background:#E9EBE6`, sheetOk:P.ok, sw:sw+'px', ni:n,
   foot:`display:flex;align-items:center;gap:10px;font-size:9px;color:${MUT};height:36px;flex:none;overflow:hidden`
 };
